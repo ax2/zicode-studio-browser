@@ -32,3 +32,5 @@ verify 运行前端测试、构建和快照打包，需要 Git 提交。原生�
 桌面端通过 public/native/studio-browser-sdk.js 提供 SDK 适配器，独立版在对应位置提供隔离实现。新增宿主能力应先核对双方接口及 SDK 版本。新增原生模块需同步更新桌面端 scripts/studio-app.mjs 的文件清单。
 
 [主项目](https://github.com/ax2/zicode-studio-desktop) 每六小时检查稳定版，也可手动触发 studio-browser.yml。工作流校验版本、摘要、提交、SDK 和路径并执行回归测试。自动升级 PR 合并后，主项目即使用该版本。
+
+桌面仓库按锁文件在构建时恢复应用。定时任务会合并同批发布的升级，所有检查通过后自动合并 PR。标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。
