@@ -1,0 +1,35 @@
+:root {
+  font: 14px/1.5 system-ui, "Microsoft YaHei", sans-serif;
+  --space-0-5:2px; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px;
+  --space-5:20px; --space-6:24px; --space-8:32px; --space-12:48px;
+  --text:#1b3039; --text-primary:var(--text); --text-secondary:#526976;
+  --border:#d9e2e6; --bg-solid:white; --bg-glass:#f3f7f9; --bg-glass-hover:#e7eff2;
+  --bg-glass-active:#d6eeea; --bg-hover:var(--bg-glass-hover); --accent:#086c62; --header-bg:#f1f6f7;
+  --radius:6px; --radius-md:9px; --radius-lg:14px; --control-height-md:34px;
+  --control-height-sm:30px; --control-height-xs:24px; --font-size-lg:17px;
+  --font-size-sm:13px; --shadow-lg:0 12px 48px #153b4c26; --chat-content-max-width:760px;
+  color:var(--text);
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; height:100dvh; display:flex; flex-direction:column}
+#devbar {display:flex; align-items:center; padding:10px 16px; color:#c9dedf; gap:18px; background:#143038; font-size:13px; flex-wrap:wrap}
+#devbar strong, #lang {color:white}
+#lang {margin-left:auto}
+#app {flex:1; display:flex; min-height:0; padding:6px}
+button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:#fff; border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
+button,summary {cursor:pointer}
+button:hover:enabled,summary:hover {background:var(--bg-hover)}
+button:disabled {cursor:default;opacity:.52}
+button.ui-button--primary {background:var(--accent); color:white}
+button.ui-button--primary:hover:enabled {background:#005a50}
+dialog {max-width:94vw; max-height:90vh; overflow:auto; border:1px solid var(--border); border-radius:14px; padding:20px; box-shadow:var(--shadow-lg); color:inherit}
+dialog::backdrop {background:#13303d47}
+.ui-panel {background:white; border:1px solid var(--border)}
+.browser-viewport {background:#f3f7f8; border-radius:10px}
+.demo-page {display:grid; justify-items:center; align-content:center; min-height:100%; padding:20px; overflow:auto; gap:10px}
+.demo-page small {font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
+.demo-page h1 {font-size:clamp(22px,4vw,38px); line-height:1.35; margin:0; overflow-wrap:anywhere}
+.demo-page p {color:var(--text-secondary); margin:0 0 14px; overflow-wrap:anywhere; max-width:65ch}
+.demo-page div {display:flex; gap:12px; flex-wrap:wrap; justify-content:center}
+.demo-page button {padding:9px 18px; color:var(--accent); font-weight:600}

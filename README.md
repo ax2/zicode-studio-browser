@@ -1,0 +1,34 @@
+# ZiCode Studio Browser
+
+Studio SDK 1.0 的原生 JavaScript 浏览器应用。仓库包含地址栏、标签页、书签、历史、阅读与网页摘录等界面和测试，以及书签、历史记录的 Rust 数据层。独立调试无需安装桌面端。
+
+## 开发和调试
+
+使用 Node 22 和 Bun 1.4.3。安装依赖并运行以下命令，打开 Vite 打印的 127.0.0.1 地址。
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+```
+
+默认内存模式支持热更新，刷新清空数据。输入示例地址 https://docs.example/guide，尝试前进、后退、新建标签、收藏、查看历史。示例页面由本机渲染，地址和搜索词不会发送至目标网站。仅使用测试网址，不要输入凭据或敏感信息。
+
+`bun run dev:native` 使用同一套界面和独立的 Rust SQLite 宿主，需要 Rust stable 和本机 C++ 编译工具。标签、书签和历史分别保存到独立测试库。可设置 STUDIO_BROWSER_DEV_DIR 指定调试根目录，默认为 .cache/dev。数据库位于 browser-sandbox/metadata.sqlite3。书签和历史使用桌面端业务模块，标签会话由调试宿主模拟。两个模式都不加载系统浏览器用户数据。
+
+真实网络浏览、原生窗口、WebView2、系统下载、同步、权限、模型与其他应用交互由桌面端提供。开发页使用离线模拟，部分菜单操作会提示需要桌面端。独立运行不会启动 WebView2。
+
+## 验证与发布
+
+```sh
+bun run verify
+bun run test:native
+bun run smoke:native
+```
+
+verify 运行前端测试、构建和快照打包，需要 Git 提交。原生冒烟测试在一次性目录启动两次服务，核对数据持久化、过期写入和同源限制。
+
+修改 package.json 版本后提交到 main，推送同名 vX.Y.Z 标签。Windows CI 通过后发布 studio-browser.json。仅 public/native/browser 下的应用 JS、测试与 CSS、中文词条和 scripts/pack.mjs 列出的原生模块与页面提取脚本会进入快照。独立调试宿主、SDK 副本、测试夹具与本地数据不会写回桌面仓库。
+
+桌面端通过 public/native/studio-browser-sdk.js 提供 SDK 适配器，独立版在对应位置提供隔离实现。新增宿主能力应先核对双方接口及 SDK 版本。新增原生模块需同步更新桌面端 scripts/studio-app.mjs 的文件清单。
+
+[主项目](https://github.com/ax2/zicode-studio-desktop) 每六小时检查稳定版，也可手动触发 studio-browser.yml。工作流校验版本、摘要、提交、SDK 和路径并执行回归测试。自动升级 PR 合并后，主项目即使用该版本。
