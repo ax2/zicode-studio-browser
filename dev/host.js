@@ -50,6 +50,12 @@ export function createHost(library, render, report) {
       case "present": active = tab; show(); return;
       case "hide": active = null; show(); return;
       case "menuLanguage": case "focusChrome": case "focusPage": return;
+      case "setZoom":
+        pages.get(tab).zoom = req.zoom;
+        return control({ kind: "pageSettings", tab });
+      case "setMuted":
+        pages.get(tab).muted = req.muted;
+        return control({ kind: "pageSettings", tab });
       case "pageSettings": {
         const { zoom, muted } = pages.get(tab);
         return { zoom, muted };
@@ -58,6 +64,7 @@ export function createHost(library, render, report) {
     }
   }
   return {
+    nativeSurface: false,
     notify: report,
     listen: async (_, listener) => { emit = listener; return () => { emit = () => {}; }; },
     async invoke(command, args = {}) {
