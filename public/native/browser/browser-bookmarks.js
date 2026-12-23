@@ -161,7 +161,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     const location = el("nav", "ui-toolbar browser-bookmark-location");
     location.setAttribute("aria-label", t("Bookmark location"));
     const index = createBookmarkFolderIndex(library.folders);
-    const describeLocation = parent => index.path(parent).map(folder => folder.title).join(" / ") || t("Bookmarks root");
+    const describeLocation = parent => index.describe(parent);
     const locationLabel = parent => {
       const label = el("span", "browser-bookmark-path", describeLocation(parent));
       label.title = label.textContent;
@@ -185,7 +185,8 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     function renderLocation() {
       location.replaceChildren();
       const path = [{ id: "*", title: t("All bookmarks") }];
-      if (filter !== "*") path.push({ id: "", title: t("Bookmarks root") }, ...index.path(filter));
+      if (filter !== "*") path.push({ id: "", title: t("Bookmarks root") },
+        ...index.path(filter).map(folder => ({ id: folder.id, title: index.name(folder) })));
       const currentFolder = path.pop();
       for (const folder of path) {
         const link = folderButton(folder.id, folder.title, "ui-button ui-button--sm ui-button--ghost");
@@ -210,9 +211,10 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       const rows = [];
       for (const folder of library.folders.filter(f => !duplicateView && inView(f.parentId) && f.title.toLocaleLowerCase().includes(term))) {
         const row = el("div", "browser-bookmark-row"); row.setAttribute("role", "listitem"); row.dataset.folderId = folder.id;
-        const name = folderButton(folder.id, folder.title, "ui-button ui-button--secondary");
-        name.setAttribute("aria-label", `${t("Open folder")}: ${folder.title}`);
-        const edit = button("Edit", () => beginEdit({ kind: "folder", ...folder })); edit.setAttribute("aria-label", `${t("Edit folder")}: ${folder.title}`);
+        const title = index.name(folder);
+        const name = folderButton(folder.id, title, "ui-button ui-button--secondary");
+        name.setAttribute("aria-label", `${t("Open folder")}: ${title}`);
+        const edit = button("Edit", () => beginEdit({ kind: "folder", ...folder })); edit.setAttribute("aria-label", `${t("Edit folder")}: ${title}`);
         const details = el("div", "browser-bookmark-details"); details.append(name);
         if (showLocation) details.append(locationLabel(folder.parentId));
         row.append(details, edit); rows.push({ row, position: folder.position, title: folder.title, url: "" });

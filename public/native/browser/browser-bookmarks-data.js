@@ -1,11 +1,36 @@
+import { t } from "../studio-browser-sdk.js";
+
 export function bookmarkUrlKey(bookmark) {
   return new URL(bookmark.url).href;
+}
+
+// A literal folder name must not look like a path, a built-in location or a sibling number.
+export function bookmarkFolderLabel(title) {
+  return title === t("Bookmarks root") || title === t("All bookmarks") ||
+    /[›/"\\\r\n\t]|^\s|\s$| \[\d+\]$/.test(title) ? JSON.stringify(title) : title;
 }
 
 export function createBookmarkFolderIndex(folders) {
   const byId = new Map(folders.map(folder => [folder.id, folder]));
   const paths = new Map();
+  const siblings = new Map(), labels = new Map();
+  for (const folder of folders) {
+    const key = JSON.stringify([folder.parentId, folder.title]);
+    if (!siblings.has(key)) siblings.set(key, []);
+    siblings.get(key).push(folder);
+  }
+  for (const group of siblings.values()) {
+    const label = bookmarkFolderLabel(group[0].title);
+    group.sort(orderBookmarkRows).forEach((folder, index) => {
+      labels.set(folder.id, group.length === 1 ? label : label + " [" + (index + 1) + "]");
+    });
+  }
+  const name = folder => labels.get(folder.id);
   return {
+    name,
+    describe(id) {
+      return this.path(id).map(name).join(" / ") || t("Bookmarks root");
+    },
     path(id) {
       if (!id) return [];
       if (paths.has(id)) return paths.get(id);
@@ -26,11 +51,12 @@ export function createBookmarkFolderIndex(folders) {
 }
 export function folderOptions(folders, excludedId = null) {
   const index = createBookmarkFolderIndex(folders);
+  const collator = new Intl.Collator(undefined, { numeric: true });
   return folders.flatMap(folder => {
     const path = index.path(folder.id);
     if (!path.length || path.some(item => item.id === excludedId)) return [];
-    return [{ id: folder.id, title: path.map(item => item.title).join(" / ") }];
-  }).sort((a, b) => a.title.localeCompare(b.title));
+    return [{ id: folder.id, title: index.describe(folder.id) }];
+  }).sort((a, b) => collator.compare(a.title, b.title));
 }
 export function orderBookmarkRows(left, right) {
   return (left.position ?? -1) - (right.position ?? -1);

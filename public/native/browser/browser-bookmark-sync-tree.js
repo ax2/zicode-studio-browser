@@ -1,5 +1,5 @@
-import { t } from "../studio-browser-sdk.js";
-import { orderBookmarkRows } from "./browser-bookmarks-data.js";
+import { randomId, t } from "../studio-browser-sdk.js";
+import { bookmarkFolderLabel, createBookmarkFolderIndex, orderBookmarkRows } from "./browser-bookmarks-data.js";
 
 const exclusionLabels = {
   changedOnBothDevices: "Both devices changed the same field. This bookmark will stay unchanged.",
@@ -16,7 +16,7 @@ function element(tag, label) {
 
 function folderPath(names) {
   if (!names) return null;
-  return names.length ? names.join(" › ") : t("Bookmarks root");
+  return names.length ? names.map(bookmarkFolderLabel).join(" › ") : t("Bookmarks root");
 }
 
 const hasText = value => typeof value === "string" && Boolean(value.trim());
@@ -69,6 +69,7 @@ export function createBookmarkSyncTree(
   for (const [id, change] of changes) {
     if (!ids.has(id) || !canReview(change, folderIds.has(id))) invalid();
   }
+  const folderIndex = createBookmarkFolderIndex(folders);
   const selection = () => [...inputs].filter(([, input]) => input.checked && !input.disabled).map(([id]) => id);
   let rendered = 0;
   function children(parent) {
@@ -101,7 +102,8 @@ export function createBookmarkSyncTree(
       } else if (change?.kind === "update") {
         title.append(element("strong", "Update this bookmark"));
       }
-      title.append(document.createTextNode(entry.title));
+      const displayTitle = folderIds.has(entry.id) ? folderIndex.name(entry) : entry.title;
+      title.append(document.createTextNode(displayTitle));
       label.append(title);
       if (entry.url && !change?.url) {
         const url = element("code");
@@ -126,7 +128,7 @@ export function createBookmarkSyncTree(
             const choice = element("select");
             choice.className = "ui-select";
             choice.disabled = true;
-            choice.setAttribute("aria-label", `${entry.title} · ${t(field)}`);
+            choice.setAttribute("aria-label", `${displayTitle} · ${t(field)}`);
             choice.add(new Option(t("Choose a value"), ""));
             choice.add(new Option(t("Keep local value"), "local"));
             choice.add(new Option(t(restoring ? "Use the saved version" : "Use incoming value"), "incoming"));
@@ -134,11 +136,22 @@ export function createBookmarkSyncTree(
             if (!decisions.has(entry.id)) decisions.set(entry.id, {});
             decisions.get(entry.id)[key] = choice;
             block.append(name, choice);
-            for (const [source, value] of [["Local value", previous], [restoring ? "Saved version" : "Other device", next]]) {
-              const line = element("small");
-              line.textContent = `${t(source)} · ${value}`;
-              block.append(line);
+            const values = [
+              `${t("Local value")} · ${previous}`,
+              `${t(restoring ? "Saved version" : "Other device")} · ${next}`,
+            ];
+            if (key === "destination" && previous === next) {
+              values.push(t("The paths have identical folder names. Check the destination in the tree before choosing."));
             }
+            const prefix = "bookmark-value-" + randomId();
+            const descriptions = values.map((value, index) => {
+              const line = element("small");
+              line.id = prefix + "-" + index;
+              line.textContent = value;
+              block.append(line);
+              return line.id;
+            });
+            choice.setAttribute("aria-describedby", descriptions.join(" "));
             row.append(block);
             continue;
           }

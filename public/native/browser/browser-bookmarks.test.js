@@ -233,6 +233,50 @@ it("sorts a folder and its search results temporarily, keeping ties and original
   expect(calls.map(call => call.kind)).toEqual(["list"]);
 });
 
+it("distinguishes a literal path and the root label from actual destinations throughout a move", async () => {
+  const data = library();
+  data.folders.push(
+    { id: "literal", title: "Docs / Rust", parentId: null },
+    { id: "root-name", title: t("Bookmarks root"), parentId: null },
+  );
+  const h = await open({ library: data });
+  const click = name => getByRole(h.dialog, "button", { name: t(name) }).click();
+  click("Move bookmarks");
+  const target = getByLabelText(h.dialog, t("Destination folder"));
+  const names = Object.fromEntries([...target.options].map(option => [option.value, option.textContent]));
+  expect(names.child).toBe("Docs / Rust");
+  expect(names.literal).toBe('"Docs / Rust"');
+  expect(names["root-name"]).toBe(JSON.stringify(t("Bookmarks root")));
+  expect(new Set(Object.values(names)).size).toBe(target.options.length);
+  fireEvent.change(target, { target: { value: "literal" } });
+  getByRole(h.dialog, "checkbox", { name: /Read me/ }).click();
+  click("Review move");
+  expect(getByRole(h.dialog.querySelector("fieldset"), "status").textContent).toContain(names.literal);
+  expect(h.dialog.querySelector(".browser-bookmark-path").textContent).toBe(names.child);
+  click("Confirm move");
+  await waitFor(() => expect(h.saved().revision).toBe(4));
+  expect(h.saved().bookmarks[0].folderId).toBe("literal");
+  expect(h.saved().folders).toEqual(data.folders);
+  expect(h.dialog.querySelector('[data-bookmark-id="saved"] .browser-bookmark-path').textContent).toBe(names.literal);
+});
+
+it("numbers identically named siblings in saved order and retains their numbers in descendant paths", () => {
+  const folders = [
+    { id: "later", title: "资料", parentId: null, position: 9 },
+    { id: "nested", title: "手册", parentId: "later" },
+    { id: "first", title: "资料", parentId: null, position: 1 },
+    { id: "literal", title: "资料 [1]", parentId: null, position: 2 },
+    { id: "peer", title: "手册", parentId: "first" },
+  ];
+  const before = structuredClone(folders);
+  const names = Object.fromEntries(folderOptions(folders).map(({ id, title }) => [id, title]));
+  expect(names).toEqual({
+    first: "资料 [1]", later: "资料 [2]", literal: '"资料 [1]"', peer: "资料 [1] / 手册", nested: "资料 [2] / 手册",
+  });
+  expect(folderOptions(folders, "first").find(row => row.id === "later").title).toBe(names.later);
+  expect(folders).toEqual(before);
+});
+
 it("reviews a batch in saved order and writes only once after confirmation", async () => {
   const data = library();
   data.bookmarks[0].position = 8;

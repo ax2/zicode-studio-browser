@@ -3,7 +3,7 @@ import { createBookmarkFolderIndex, nextBookmarkPosition, orderBookmarkRows } fr
 
 export function showBookmarkMove({ content, library, button, el, folderSelect, save, cancel }) {
   const index = createBookmarkFolderIndex(library.folders);
-  const path = id => index.path(id).map(entry => entry.title).join(" / ") || t("Bookmarks root");
+  const path = id => index.describe(id);
   const selected = new Set();
   const target = folderSelect("Destination folder", "");
   const query = el("input", "ui-input");
