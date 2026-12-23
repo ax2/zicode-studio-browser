@@ -45,8 +45,35 @@ try {
     assert.equal(page.entries[0].title,tab.title);
     await call({kind:"history",request:{kind:"clear",throughId:page.latestId}});
     assert.equal((await call(history)).data.entries.length,0);
+    const second = { ...tab, id: "422fbdad-1242-45a1-96ff-5c0a41e699a0", url: "https://studio.example/second" };
+    const both = { ...save, expectedRevision: 1, tabs: [tab, second] };
+    assert.equal((await call({ ...both, tabs: [tab, tab] })).error, "invalid_tab");
+    assert.equal((await call(both)).data.revision, 2);
+    const close = { kind: "save", expectedRevision: 2, tabs: [], activeTab: null };
+    const closed = (await call(close)).data;
+    assert.deepEqual(closed.closedTabs, [{ tab, index: 0 }, { tab: second, index: 1 }]);
+    assert.equal((await call(both)).error, "stale_session");
   });
-  console.log("Verified session, bookmark and history persistence, stale writes and origin isolation.");
+  await session(async call => {
+    const { session } = (await call({ kind: "state" })).data;
+    assert.equal(session.closedTabs.length, 2);
+    const [older, latest] = session.closedTabs;
+    assert.equal(older.tab.url, tab.url);
+    assert.equal(latest.tab.url, "https://studio.example/second");
+    const restored = (await call({ ...save, expectedRevision: session.revision })).data;
+    assert.deepEqual(restored.tabs, [tab]);
+    assert.deepEqual(restored.closedTabs, [latest]);
+    assert.equal((await call({ ...save, expectedRevision: session.revision })).error, "stale_session");
+    assert.deepEqual((await call({ kind: "state" })).data.session, restored);
+
+    const batch = Array.from({ length: 52 }, (_, i) => ({
+      ...tab, id: "422fbdad-1242-45a1-96ff-" + String(i).padStart(12, "0"),
+    }));
+    const opened = (await call({ ...save, tabs: batch, activeTab: batch[0].id, expectedRevision: restored.revision })).data;
+    const closed = (await call({ kind: "save", expectedRevision: opened.revision, tabs: [], activeTab: null })).data;
+    assert.deepEqual(closed.closedTabs, batch.slice(2).map((tab, i) => ({ tab, index: i + 2 })));
+  });
+  console.log("Verified selective closed-tab recovery across restarts, bookmark and history persistence, stale writes and origin isolation.");
 } finally {
   rmSync(directory,{recursive:true,force:true});
 }
