@@ -291,6 +291,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   if (clip) dialog.append(clip.panel, clip.open);
   if (compare) dialog.append(compare.panel);
   if (dock) {
+    dialog.checkBrowserComparison = compare?.checkSources;
     dialog.invalidateBrowserCapture = restoreFocus => {
       const ownedFocus = restoreFocus && dialog.contains(document.activeElement);
       cancelDraft?.();

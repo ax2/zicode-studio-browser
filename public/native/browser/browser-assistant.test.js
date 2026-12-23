@@ -479,12 +479,12 @@ it.each(["success", "failure"])("ignores an in-flight refresh after closing the 
 });
 
 async function openControlledComparison(options) {
-  const { host, readTabs } = await openControlledAssistant(options);
+  const { host, readTabs, emit } = await openControlledAssistant(options);
   (await waitFor(() => getByRole(host, "button", { name: "Compare open tabs" }))).click();
   const group = getByRole(host, "group", { name: "Compare open tabs" });
   const panel = within(group);
   panel.getByRole("checkbox", { name: /^Chosen page/ }).click();
-  return { host, group, panel, readTabs };
+  return { host, group, panel, readTabs, emit };
 }
 
 it("keeps an unsent question for its document and hides the old preview when the tab changes", async () => {
@@ -1224,6 +1224,110 @@ it.each([
   expect(readTabs()).toEqual(["source", "chosen", "chosen", "source", "chosen"]);
   expect(modelRequests(modelGateway)).toHaveLength(0);
 });
+
+it("drops a comparison read immediately when an earlier tab reloads while the last tab is pending", async () => {
+  const handoff = vi.fn(), modelGateway = comparisonGateway();
+  const delayed = Promise.withResolvers();
+  let finishRead;
+  const { host, panel, readTabs, emit } = await openControlledComparison({
+    handoff, modelGateway, target: browserComparisonSession,
+    capturePage: source => {
+      if (source.tab !== "extra" || finishRead) return source;
+      finishRead = () => delayed.resolve({ ...source, page: { ...source.page, text: "Late peer text" } });
+      return delayed.promise;
+    },
+  });
+  const chosen = panel.getByRole("checkbox", { name: /^Chosen page/ });
+  const extra = panel.getByRole("checkbox", { name: /^Extra page/ });
+  const read = panel.getByRole("button", { name: "Read selected tabs" });
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  const send = panel.getByRole("button", { name: "Send reviewed tabs and compare" });
+  extra.click();
+  read.click();
+  await waitFor(() => expect(finishRead).toBeTypeOf("function"));
+  expect(readTabs()).toEqual(["source", "chosen", "extra"]);
+  emit({ kind: "navigationStarted", tab: "chosen" });
+  expect(panel.getByRole("status").textContent).toContain("A selected tab changed");
+  expect(document.activeElement).toBe(read);
+  expect(chosen.checked && extra.checked).toBe(true);
+  expect(draft.disabled && send.disabled).toBe(true);
+  expect(getByRole(host, "complementary", { name: "Browser assistant" }).querySelector('[aria-busy="true"]')).toBeNull();
+
+  chosen.click();
+  read.click();
+  await waitFor(() => expect(draft.disabled).toBe(false));
+  finishRead();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(panel.getAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(2);
+  draft.click();
+  await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+  const { prompt } = handoff.mock.calls[0][0];
+  expect(prompt).toContain("https://example.invalid/extra");
+  expect(prompt).not.toContain("https://example.invalid/chosen");
+  expect(prompt).not.toContain("Late peer text");
+  expect(modelRequests(modelGateway)).toHaveLength(0);
+});
+
+it.each([
+  ["same-address revision", { kind: "navigationFinished", success: true, documentRevision: 2 }],
+  ["same-document route", { kind: "visited", sameDocument: true, url: "https://example.invalid/chosen#update" }],
+  ["process failure", { kind: "processFailed" }],
+])("removes stale comparison excerpts only for selected tabs on %s", async (_, event) => {
+  const handoff = vi.fn(), modelGateway = comparisonGateway();
+  const { host, panel, readTabs, emit } = await openControlledComparison({
+    handoff, modelGateway, target: browserComparisonSession,
+  });
+  const read = panel.getByRole("button", { name: "Read selected tabs" });
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  const send = panel.getByRole("button", { name: "Send reviewed tabs and compare" });
+  read.click();
+  const chosen = await panel.findByRole("checkbox", { name: "Use only selected text · [2] Chosen page" });
+  chosen.click();
+  chosen.focus();
+  emit({ ...event, tab: "extra" });
+  expect(document.activeElement).toBe(chosen);
+  expect(draft.disabled || send.disabled).toBe(false);
+  emit({ ...event, tab: "chosen" });
+  expect(chosen.isConnected).toBe(false);
+  expect(panel.getByRole("status").textContent).toContain("A selected tab changed");
+  expect(document.activeElement).toBe(read);
+  expect(panel.getByRole("checkbox", { name: /^Chosen page/ }).checked).toBe(true);
+  expect(draft.disabled && send.disabled).toBe(true);
+  expect(panel.queryAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(0);
+  draft.click();
+  send.click();
+  expect(handoff).not.toHaveBeenCalled();
+  expect(modelRequests(modelGateway)).toHaveLength(0);
+  expect(readTabs()).toEqual(["source", "chosen"]);
+  expect(getByRole(host, "button", { name: "Compare open tabs" }).getAttribute("aria-expanded")).toBe("true");
+});
+
+it.each(["Prepare comparison draft", "Send reviewed tabs and compare"])(
+  "invalidates the old preview during source verification for %s", async action => {
+    const handoff = vi.fn(), modelGateway = comparisonGateway();
+    let reads = 0, finishCheck;
+    const { panel, emit } = await openControlledComparison({
+      target: browserComparisonSession, handoff, modelGateway,
+      capturePage: source => source.tab === capture.tab && ++reads === 2
+        ? new Promise(resolve => { finishCheck = () => resolve(source); })
+        : source,
+    });
+    const read = panel.getByRole("button", { name: "Read selected tabs" });
+    const submit = panel.getByRole("button", { name: action });
+    read.click();
+    await waitFor(() => expect(submit.disabled).toBe(false));
+    submit.click();
+    await waitFor(() => expect(finishCheck).toBeTypeOf("function"));
+    emit({ kind: "navigationStarted", tab: "chosen" });
+    expect(panel.queryAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(0);
+    finishCheck();
+    await waitFor(() => expect(read.disabled).toBe(false));
+    expect(panel.getByRole("status").textContent).toContain("A selected tab changed");
+    expect(submit.disabled).toBe(true);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(modelRequests(modelGateway)).toHaveLength(0);
+  },
+);
 
 it("does not submit a reviewed tab after a same-address replacement", async () => {
   const modelGateway = comparisonGateway();

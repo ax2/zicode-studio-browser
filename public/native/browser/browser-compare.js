@@ -24,7 +24,10 @@ export function comparisonSource(capture) {
   };
 }
 
-export function createBrowserCompare({ capture, selectionScope, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct, canStart = () => true }) {
+export function createBrowserCompare({
+  capture, selectionScope, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct,
+  canStart = () => true, sourcesCurrent = () => true,
+}) {
   const panel = document.createElement("fieldset"); panel.className = "browser-compare"; panel.hidden = true;
   panel.id = `browser-compare-${randomId()}`;
   const legend = document.createElement("legend"); legend.textContent = t("Compare open tabs"); panel.append(legend);
@@ -83,7 +86,7 @@ export function createBrowserCompare({ capture, selectionScope, peers, readSourc
   panel.append(status, preview);
   const selectionOnlyTabs = new Set();
   if (selectionScope?.checked) selectionOnlyTabs.add(capture.tab);
-  let review, reviewed = null;
+  let review, watchedSources, reviewed = null;
   // Both views refer to the same capture. Peers keep their own scope across reads.
   selectionScope?.addEventListener("change", () => {
     if (selectionScope.checked === selectionOnlyTabs.has(capture.tab)) return;
@@ -108,10 +111,21 @@ export function createBrowserCompare({ capture, selectionScope, peers, readSourc
     for (const { input } of inputs) input.disabled = blocked || (!input.checked && count >= maxPeers);
   }
   function clearReview() {
+    watchedSources = undefined;
     review = undefined;
     reviewed = null;
     preview.replaceChildren();
     update();
+  }
+  function checkSources() {
+    if (!watchedSources || sourcesCurrent(watchedSources)) return true;
+    const focused = document.activeElement;
+    const restore = preview.contains(focused) || [draft, direct?.button, cancel].includes(focused);
+    clearReview();
+    status.textContent = t("A selected tab changed. Reopen the page preview and try again.");
+    if (pending) finish(pending);
+    if (restore && !panel.hidden && isOpen()) read.focus();
+    return false;
   }
   function refreshReview() {
     const only = selectionOnlyTabs.has(capture.tab);
@@ -124,6 +138,7 @@ export function createBrowserCompare({ capture, selectionScope, peers, readSourc
   }
   function finish(job) {
     if (pending !== job) return;
+    if (!review) watchedSources = undefined;
     const restoreFocus = isOpen() && document.activeElement === cancel;
     pending = null;
     setBusy(false);
@@ -163,11 +178,15 @@ export function createBrowserCompare({ capture, selectionScope, peers, readSourc
     const targets = selected().map(({ source }) => source);
     void work(read, "Reading selected tabs…", async current => {
       clearReview();
-      const sources = [comparisonSource(capture)];
-      for (const source of targets) {
+      // Watch every chosen tab while awaiting the others, then bind it to the revision we read.
+      const sources = [comparisonSource(capture), ...targets];
+      watchedSources = sources;
+      if (!checkSources()) return;
+      for (const [index, source] of targets.entries()) {
         const page = await readSource(source);
         if (!current() || !isOpen()) return;
-        sources.push(comparisonSource(page));
+        sources[index + 1] = comparisonSource(page);
+        if (!checkSources()) return;
       }
       review = showBrowserComparisonEvidence(preview, sources, selectionOnlyTabs, Boolean(direct), refreshReview);
       refreshReview();
@@ -183,5 +202,5 @@ export function createBrowserCompare({ capture, selectionScope, peers, readSourc
     });
   });
   update();
-  return { button, panel, collapse, update };
+  return { button, panel, collapse, update, checkSources };
 }

@@ -90,6 +90,7 @@ export function setupBrowserApp(options = {}) {
     return JSON.stringify([sceneId, workspaceId, instanceId, sessionId]);
   };
   const closePageAssistant = restoreFocus => assistant?.firstElementChild?.invalidateBrowserCapture?.(restoreFocus);
+  const checkComparison = () => assistant?.firstElementChild?.checkBrowserComparison?.();
   const control = request => invoke("browser_control", { request });
   const surface = createBrowserSurface(control);
   const paintStatus = () => {
@@ -745,6 +746,7 @@ export function setupBrowserApp(options = {}) {
   }
   function paint() {
     if (siteSettingsPanel && !siteSettingsPanel.current()) siteSettingsPanel.panel.invalidate();
+    checkComparison();
     paintStatus();
     paintHistoryControls();
     refreshDeveloperTools?.();
@@ -980,7 +982,7 @@ export function setupBrowserApp(options = {}) {
         if (id === active) {
           paint();
           refreshOpenPageControls?.();
-        }
+        } else checkComparison();
         return;
       }
       if (!tab) {
@@ -1859,11 +1861,13 @@ export function setupBrowserApp(options = {}) {
       },
       () => isSending() && !blocked() && ownsQuestion(),
     ));
-    const sourcesCurrent = sources => sources.every(source => sourceIsCurrent(requestFor(source)));
+    const sourcesCurrent = sources => sources.every(source => sourceIsCurrent(requestFor(source)) &&
+      (!source.documentRevision || !documentRevisions.has(source.tab) || source.documentRevision === documentRevisions.get(source.tab)));
     const reread = source => readSource(requestFor(source));
     const comparison = (onPrepareDraft || modelActions) && {
       peers,
       readSource,
+      sourcesCurrent,
       prepare: onPrepareDraft && ((sources, isPreparing) => prepareBrowserComparisonDraft({
         sources, getTarget, handoff: onPrepareDraft, openConversation,
         isCurrent: () => isPreparing() && ownsQuestion() && sourcesCurrent(sources),
