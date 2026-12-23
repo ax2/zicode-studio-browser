@@ -354,6 +354,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       fields: fields.filter(input => input.checked).map(input => input.value),
     })));
     const [wrapper, transfer] = textField("Received encrypted transfer code", "", false, 132 * 1024);
+    transfer.oninput = () => {
+      const details = review?.preview;
+      if (details?.restoring || !["receive", "receiveBookmarks"].includes(details?.kind)) return;
+      // Invalidate locally before awaiting the host. Keep the field editable during cancellation.
+      void discard().catch(() => {});
+    };
     const receive = button("Review received settings", () => void run(
       () => reviewOperation("previewReceive", { transfer: transfer.value.trim() }, receive)));
     const revoke = button("Review revocation", () => void run(() => reviewOperation("previewRevoke")));

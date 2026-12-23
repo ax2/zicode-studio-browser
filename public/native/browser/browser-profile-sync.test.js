@@ -632,6 +632,50 @@ it.each([
   expect(requests.some(r => r.kind === "cancel")).toBe(false);
 });
 
+it.each(["receiveBookmarks", "receive"])("invalidates a %s review when its transfer code is edited", async kind => {
+  const bookmarks = kind === "receiveBookmarks";
+  const { screen, requests } = await openSync(request => {
+    if (request.kind === "state") return senderState();
+    if (request.kind === "previewReceive") return {
+      reviewId: request.transfer, profileId: source, peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: bookmarks
+        ? { kind, tree: { folders: [], bookmarks: [bookmark("entry", request.transfer, 0)] } }
+        : { kind, changes: [{ field: "userAgent", value: request.transfer }] },
+    };
+    if (request.kind === "cancel" && bookmarks) throw Error("Browser sync worker stopped");
+    if (request.kind === "approve") return { kind };
+  });
+  const code = await screen.findByRole("textbox", { name: "Received encrypted transfer code" });
+  const preview = screen.getByRole("button", { name: "Review received settings" });
+  const name = bookmarks ? "Approve and add bookmarks" : "Approve and apply settings";
+  const edit = value => fireEvent.input(code, { target: { value } });
+  edit("transfer-A");
+  preview.click();
+  const stale = await screen.findByRole("button", { name });
+  if (bookmarks) screen.getByRole("checkbox", { name: /transfer-A/ }).click();
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  expect(stale.disabled).toBe(false);
+  edit("transfer-B");
+  fireEvent.click(stale);
+  expect(requests.some(r => r.kind === "approve")).toBe(false);
+  expect(stale.isConnected).toBe(false);
+  expect(requests.filter(r => r.kind === "cancel")).toEqual([{ kind: "cancel", reviewId: "transfer-A" }]);
+  expect(code.value).toBe("transfer-B");
+  preview.click();
+  const fresh = await screen.findByRole("button", { name });
+  expect(fresh.disabled).toBe(true);
+  const verify = screen.getByRole("checkbox", { name: /I verified/ });
+  expect(verify.checked).toBe(false);
+  verify.click();
+  if (bookmarks) {
+    expect(fresh.disabled).toBe(true);
+    screen.getByRole("checkbox", { name: /transfer-B/ }).click();
+  }
+  fresh.click();
+  await screen.findByText(bookmarks ? "Browser bookmarks added" : "Browser sync settings applied");
+  expect(requests.filter(r => r.kind === "approve").map(r => r.reviewId)).toEqual(["transfer-B"]);
+});
+
 it("only saves versions by choice and requires reviewed entries to restore a local version", async () => {
   const { screen, requests } = await openSync(({ kind }) => {
     if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 1 }] };
@@ -657,6 +701,8 @@ it("only saves versions by choice and requires reviewed entries to restore a loc
   expect(requests).toContainEqual(expect.objectContaining({ kind: "approve", keepVersion: true }));
   screen.getByRole("button", { name: "Preview bookmark version" }).click();
   const restore = await screen.findByRole("button", { name: "Restore selected bookmarks" });
+  fireEvent.input(screen.getByRole("textbox", { name: "Received encrypted transfer code" }), { target: { value: "unrelated" } });
+  expect(restore.isConnected).toBe(true);
   expect(requests).toContainEqual({ kind: "previewBookmarkHistory", profileId: source, snapshot: "saved" });
   expect(screen.queryByRole("checkbox", { name: /Save a local version/ })).toBeNull();
   screen.getByRole("checkbox", { name: /I verified/ }).click();
