@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { waitFor, within } from "@testing-library/dom";
+import { getLocale, setLocale } from "../public/native/studio-browser-sdk.js";
+import { setupBrowserApp } from "../public/native/browser/browser-app.js";
+import { createHost } from "./host.js";
+import { memory } from "./library.js";
+import { offlineDrafts } from "./samples.js";
+
+const dialog = HTMLDialogElement.prototype;
+const methods = ["showModal", "close"].map(key => [key, Object.getOwnPropertyDescriptor(dialog, key)]);
+const locale = getLocale();
+const docs = "https://docs.example/", reading = "https://reading.example/";
+let app, network, report, render;
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ x: 0, y: 0, width: 900, height: 580 });
+  Object.defineProperty(dialog, "showModal", { configurable: true, value() { this.open = true; } });
+  Object.defineProperty(dialog, "close", { configurable: true, value() {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  } });
+  network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("unexpected fetch"));
+  report = vi.fn();
+  render = vi.fn();
+});
+afterEach(async () => {
+  for (const open of document.querySelectorAll("dialog[open]")) open.close();
+  await app?.canDeactivate();
+  document.body.replaceChildren();
+  for (const [key, original] of methods) {
+    if (original) Object.defineProperty(dialog, key, original);
+    else delete dialog[key];
+  }
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  setLocale(locale);
+});
+
+async function start(zh) {
+  setLocale(zh ? "zh-CN" : "en");
+  app = setupBrowserApp({ ...createHost(memory(), render, report, { zh }), ...offlineDrafts(zh) });
+  const host = document.createElement("main");
+  document.body.append(host);
+  app.renderContent(host);
+  await app.openSource(docs, () => true);
+  await waitFor(() => expect(render).toHaveBeenLastCalledWith(docs));
+  return within(host);
+}
+
+it("compares two local samples in the real sidebar, then clears the read-only draft", async () => {
+  const page = await start(false);
+  await app.openSource(reading, () => true);
+  const trigger = page.getByRole("button", { name: "Read page" });
+  trigger.click();
+  (await page.findByRole("button", { name: "Compare open tabs" })).click();
+  const panel = within(page.getByRole("group", { name: "Compare open tabs" }));
+  panel.getByRole("checkbox", { name: /docs\.example/ }).click();
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  const prepare = panel.getByRole("button", { name: "Prepare comparison draft" });
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  prepare.click();
+  const preview = await within(document.body).findByRole("dialog", { name: "Offline draft preview" });
+  const draft = within(preview).getByRole("textbox", { name: "Draft content" });
+  expect(draft.readOnly).toBe(true);
+  const data = JSON.parse(draft.value.slice(draft.value.indexOf("{")));
+  expect(data.sources).toMatchObject([
+    { citation: "[1]", url: reading, text: expect.stringContaining("18 guides") },
+    { citation: "[2]", url: docs, text: expect.stringContaining("12 guides") },
+  ]);
+  expect(data.sources[0].documentRevision).not.toBe(data.sources[1].documentRevision);
+  expect(draft.selectionStart).toBe(0);
+  await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("false"));
+  within(preview).getByRole("button", { name: "Close" }).click();
+  expect(preview.isConnected).toBe(false);
+  expect(draft.value).toBe("");
+  expect(document.activeElement).toBe(trigger);
+  trigger.click();
+  (await page.findByRole("button", { name: "Save to Notes" })).click();
+  const clip = within(page.getByRole("group", { name: "Save to Notes" }));
+  await waitFor(() => expect(clip.getByRole("status").textContent).toMatch(/destination changed/));
+  expect(clip.getByRole("button", { name: "Save page to notebook" }).disabled).toBe(true);
+  expect(network).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+});
+
+it("opens another local sample from reading mode and previews its Chinese summary request", async () => {
+  const page = await start(true);
+  const menu = document.querySelector(".browser-options");
+  menu.open = true;
+  await waitFor(() => expect(menu.querySelector(".browser-page-controls").disabled).toBe(false));
+  within(menu).getByRole("button", { name: "阅读模式" }).click();
+  const reader = await within(document.body).findByRole("dialog", { name: "阅读模式" });
+  expect(reader.textContent).toContain("12 篇指南");
+  within(reader).getByRole("button", { name: "阅读清单" }).click();
+  await waitFor(() => expect(render).toHaveBeenLastCalledWith(reading));
+  page.getByRole("button", { name: "读取网页" }).click();
+  (await page.findByRole("button", { name: "准备总结草稿" })).click();
+  const draft = await within(document.body).findByRole("textbox", { name: "草稿内容" });
+  expect(draft.value).toContain("18 篇指南");
+  expect(draft.value).not.toContain(docs);
+  expect(network).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+});
