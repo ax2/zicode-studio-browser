@@ -1,5 +1,7 @@
+import { sampleLinks, sampleText } from "./samples.js";
+
 // Exercise the real shell without sending a navigation or search to the network.
-export function createHost(library, render, report) {
+export function createHost(library, render, report, { zh = true } = {}) {
   const pages = new Map();
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
   let active, emit = () => {}, sequence = 0;
@@ -27,14 +29,31 @@ export function createHost(library, render, report) {
     send("loading", { url: page.url });
     send("title", { title });
     send("historyChanged", { history: { canGoBack: page.index > 0, canGoForward: page.index < page.urls.length - 1 } });
-    send("navigationFinished", { success: true, documentRevision: ++sequence });
+    page.documentRevision = ++sequence;
+    send("navigationFinished", { success: true, documentRevision: page.documentRevision });
     if (active === tab) show();
     if (page.url !== "about:blank" && action !== "restore") await library({ kind: "visit", url: page.url, title });
+  }
+  function readSample({ tab, expectedUrl }, article) {
+    const page = pages.get(tab);
+    if (!page || expectedUrl !== page.url) throw Error(zh ? "网页已变化，请重新读取。" : "Page changed. Read it again.");
+    const text = sampleText(page.url, zh);
+    if (!text) throw Error(zh ? "请先打开本地示例页。" : "Open a local sample page first.");
+    const links = sampleLinks(zh);
+    const content = article ? { blocks: [
+      { kind: "paragraph", text },
+      ...links.map(({ label, url }) => ({ kind: "bullet", text: label, links: [{ start: 0, end: label.length, url }] })),
+    ] } : { text, selection: "", links };
+    return {
+      tab, documentRevision: page.documentRevision, capturedAt: new Date().toISOString(),
+      page: { title: new URL(page.url).hostname, url: page.url, truncated: false, ...content },
+    };
   }
   async function control(req) {
     const { kind, tab } = req;
     switch (kind) {
       case "status": return { surfaceRevision: 0, tabs: [] };
+      case "fullscreen": return req.enabled === undefined ? { fullscreen: false } : unsupported();
       case "create":
         pages.set(req.tabId, { index: -1, urls: [], zoom: req.zoom, muted: req.muted });
         return navigate(req.tabId, req.url, req.restore ? "restore" : "create");
@@ -70,6 +89,8 @@ export function createHost(library, render, report) {
     async invoke(command, args = {}) {
       switch (command) {
         case "browser_control": return control(args.request);
+        case "browser_capture_page": return readSample(args, false);
+        case "browser_read_article": return readSample(args, true);
         case "browser_get_state": {
           const state = await library({ kind: "state" });
           if (!state.session.revision && !state.session.tabs.length) {

@@ -5,6 +5,7 @@ import { setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
 import { memory, native } from "./library.js";
+import { sampleLinks, sampleText, offlineDrafts } from "./samples.js";
 
 const persistent = import.meta.env.MODE === "native";
 const zh = new URLSearchParams(location.search).get("lang") !== "en";
@@ -14,7 +15,7 @@ const byId = id => document.getElementById(id);
 byId("lang").href = zh ? "?lang=en" : "?lang=zh-CN";
 byId("lang").textContent = zh ? "English" : "简体中文";
 byId("mode").textContent = (persistent ? "Rust · SQLite" : zh ? "内存模式" : "Memory") +
-  (zh ? " / 离线调试，不访问外部网站" : " / Offline sandbox, no external navigation");
+  (zh ? " / 离线调试，仅预览草稿，保存笔记需桌面端" : " / Offline sandbox, drafts stay here. Saving notes requires Studio Desktop.");
 let timer;
 function report(text) {
   byId("notice").textContent = text;
@@ -28,23 +29,26 @@ function render(url) {
   const host = document.querySelector(".browser-viewport");
   const blank = url === "about:blank";
   const label = document.createElement("small");
-  label.textContent = blank ? "STUDIO  /  BROWSER" : "LOCAL PREVIEW";
+  label.textContent = blank ? "STUDIO  /  BROWSER" : zh ? "本地示例" : "LOCAL PREVIEW";
   const heading = document.createElement("h1");
   heading.textContent = blank ? (zh ? "离线浏览器工作台" : "Offline browser workspace") : new URL(url).hostname;
   const detail = document.createElement("p");
   detail.textContent = blank
-    ? (zh ? "选择示例，或在地址栏输入网址。可测试前进、后退、书签和历史记录。" : "Choose a sample or type an address to test navigation, bookmarks and history.")
-    : url;
+    ? (zh ? "选择示例，体验读取网页、阅读模式和多标签比较。也可在地址栏输入测试网址。" : "Open a sample to read or compare tabs, or enter a test address.")
+    : sampleText(url, zh) ?? url;
   const links = document.createElement("div");
-  for (const [title, path] of [["Studio", "studio"], [zh ? "开发文档" : "Docs","docs"], [zh ? "阅读清单" : "Reading","reading"]]) {
+  for (const link of sampleLinks(zh)) {
     const button = document.createElement("button");
-    button.textContent = title;
-    button.onclick = () => app.openSource("https://" + path + ".example/", () => true).catch(report);
+    button.textContent = link.label;
+    button.onclick = () => app.openSource(link.url, () => true).catch(report);
     links.append(button);
   }
   panel.replaceChildren(label, heading, detail, links);
   host.append(panel);
 }
-const app = setupBrowserApp(createHost(persistent ? native : memory(), render, report));
+const app = setupBrowserApp({
+  ...createHost(persistent ? native : memory(), render, report, { zh }),
+  ...offlineDrafts(zh),
+});
 app.renderContent(byId("app"));
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());

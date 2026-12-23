@@ -24,6 +24,47 @@ it("keeps the simulated page and its forward history local to each tab", async (
   } finally { network.mockRestore(); }
 });
 
+it("reads only local samples and binds each capture to its own navigation", async () => {
+  const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(Error("unexpected fetch"));
+  try {
+    const { invoke, listen } = createHost(memory(), vi.fn(), vi.fn(), { zh: false });
+    const revisions = new Map();
+    await listen("zicode:browser-event", ({ payload }) => {
+      if (payload.kind === "navigationFinished") revisions.set(payload.tab, payload.documentRevision);
+    });
+    const control = request => invoke("browser_control", { request });
+    const read = (tab, expectedUrl) => invoke("browser_capture_page", { tab, expectedUrl });
+    const docs = "https://docs.example/guide", reading = "https://reading.example/";
+    await control({ kind: "create", tabId: "a", url: docs });
+    await control({ kind: "create", tabId: "b", url: reading });
+    await control({ kind: "present", tab: "b" });
+    const first = await read("a", docs);
+    expect(first).toMatchObject({ tab: "a", documentRevision: revisions.get("a"), page: { url: docs, selection: "" } });
+    expect(Number.isFinite(Date.parse(first.capturedAt))).toBe(true);
+    expect(first.page.text).toContain("12");
+    expect(first.page.links.some(link => link.url === reading)).toBe(true);
+    const other = await read("b", reading);
+    expect(other.page.text).toContain("18");
+    expect(other.documentRevision).toBe(revisions.get("b"));
+    expect(other.documentRevision).not.toBe(first.documentRevision);
+    const article = await invoke("browser_read_article", { tab: "a", expectedUrl: docs });
+    expect(article.documentRevision).toBe(first.documentRevision);
+    expect(article.page.blocks[0].text).toBe(first.page.text);
+    await expect(read("a", reading)).rejects.toThrow();
+    await control({ kind: "action", action: "reload", tab: "a" });
+    expect((await read("a", docs)).documentRevision).not.toBe(first.documentRevision);
+    expect((await read("b", reading)).documentRevision).toBe(other.documentRevision);
+    await control({ kind: "close", tab: "a" });
+    await expect(read("a", docs)).rejects.toThrow();
+    for (const url of ["about:blank", "https://docs.example/guide?private=1", "https://unknown.invalid/"]) {
+      await control({ kind: "navigate", tab: "b", url });
+      await expect(read("b", url)).rejects.toThrow();
+      await expect(invoke("browser_read_article", { tab: "b", expectedUrl: url })).rejects.toThrow();
+    }
+    expect(network).not.toHaveBeenCalled();
+  } finally { network.mockRestore(); }
+});
+
 it("separates memory stores and preserves newer visits and edits", async () => {
   const db = memory();
   const save = {kind:"save",expectedRevision:0,tabs:[],activeTab:null};
