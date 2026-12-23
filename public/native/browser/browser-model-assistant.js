@@ -301,6 +301,9 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         await verifyText(() => current() && mine === generation && !request.cancelled);
         if (request.cancelled) throw Error("module_model_request_cancelled");
         if (!current() || mine !== generation) return;
+        if (reviewedComparison && comparison !== reviewedComparison) {
+          throw Error("A selected tab changed. Reopen the page preview and try again.");
+        }
         status.textContent = t("Sending reviewed page content to the selected model…");
       }
       request.sent = true;

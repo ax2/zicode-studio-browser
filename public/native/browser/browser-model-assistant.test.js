@@ -15,17 +15,35 @@ const state = (selection = null) => ({ schemaVersion: 1, revision: selection ? "
 const controllers = [];
 afterEach(() => { controllers.splice(0).forEach(controller => { controller.dispose(); }); document.body.replaceChildren(); setLocale("zh-CN"); vi.restoreAllMocks(); });
 
-function fixture(autoLoad = true, artifacts) {
+function fixture(autoLoad = true, artifacts, verifyComparison) {
   setLocale("en");
   const question = document.createElement("textarea"); question.value = "What does this page say?";
   const actions = { autoLoad: () => autoLoad, load: vi.fn(async () => state()),
     save: vi.fn(async selection => state(selection)), ask: vi.fn(async () => ({ text: "<script>inert answer</script>", model: b, inherited: false, usage: { totalTokens: 5 } })), cancel: vi.fn(async () => {}) };
   const prompt = vi.fn(summary => summary ? "reviewed summary source" : `reviewed question: ${question.value}`);
   const setBusy = vi.fn();
-  const controller = createBrowserModelAssistant({ actions, question, prompt, isCurrent: () => controller.element.isConnected, setBusy, artifacts });
+  const controller = createBrowserModelAssistant({ actions, question, prompt, isCurrent: () => controller.element.isConnected, setBusy, artifacts, verifyComparison });
   controllers.push(controller); document.body.append(question, controller.element);
   return { controller, actions, question, prompt, setBusy, el: controller.element };
 }
+
+it("does not send an invalidated comparison when its last verification just finished", async () => {
+  const check = Promise.withResolvers();
+  const verify = vi.fn(() => check.promise);
+  const f = fixture(true, undefined, verify);
+  const { compare } = f.controller;
+  f.el.append(compare.button);
+  compare.setSources([{ tab: "a", text: "First" }, { tab: "b", text: "Second" }]);
+  await waitFor(() => expect(compare.button.disabled).toBe(false));
+  compare.button.click();
+  expect(verify).toHaveBeenCalledOnce();
+  check.resolve();
+  compare.setSources(null);
+  await waitFor(() => expect(getByRole(f.el, "combobox").disabled).toBe(false));
+  expect(f.actions.ask).not.toHaveBeenCalled();
+  expect(compare.button.disabled).toBe(true);
+  expect(f.el.textContent).toContain("A selected tab changed");
+});
 
 it("does not start AI or send page contents when opening a tool-mode panel", async () => {
   const f = fixture(false);
