@@ -92,9 +92,9 @@ export function createBookmarkSyncTree(
             choice.className = "ui-select";
             choice.disabled = true;
             choice.setAttribute("aria-label", `${entry.title} · ${t(field)}`);
-            choice.add(new Option(t("Choose a version"), ""));
+            choice.add(new Option(t("Choose a value"), ""));
             choice.add(new Option(t("Keep local value"), "local"));
-            choice.add(new Option(t(restoring ? "Use saved value" : "Use incoming value"), "incoming"));
+            choice.add(new Option(t(restoring ? "Use the saved version" : "Use incoming value"), "incoming"));
             choice.onchange = () => onSelection(selection());
             if (!decisions.has(entry.id)) decisions.set(entry.id, {});
             decisions.get(entry.id)[key] = choice;

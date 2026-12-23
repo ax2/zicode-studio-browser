@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { getLocale, setLocale } from "../../i18n.js";
+import { getLocale, setLocale, t } from "../../i18n.js";
 import { setupBrowserApp } from "./browser-app.js";
+import { showBrowserProfileSync } from "./browser-profile-sync.js";
 import { checkBookmarkRetry } from "../../../scripts/probes/bookmark-approval-retry.mjs";
 
 const prototype = HTMLDialogElement.prototype;
@@ -10,6 +11,14 @@ const locale = getLocale();
 const source = "synthetic-a", target = "synthetic-b", peer = "synthetic-c";
 const fingerprint = "a".repeat(64);
 const profiles = { defaultProfileId: source, currentProfileId: source, profiles: [{ id: target, name: "Studio profile B" }] };
+const bookmark = (id, title, position) => ({ id, title, position, url: "https://example.test/", folderId: null });
+const senderState = () => ({
+  deviceFingerprint: "b".repeat(64), card: "public-code", peerFingerprint: fingerprint, bookmarkReady: true,
+});
+const senderPreview = (profileId, bookmarks) => ({
+  reviewId: "pending-bookmarks", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
+  preview: { kind: "sendBookmarks", tree: { folders: [], bookmarks } },
+});
 let app;
 
 beforeEach(() => {
@@ -60,9 +69,199 @@ async function openSync(handler, privateWindow = false) {
     await app.canDeactivate();
     return { requests };
   }
-  const dialog = await within(document.body).findByRole("dialog", { name: "Browser profile sync" });
+  const dialog = await within(document.body).findByRole("dialog", { name: t("Browser profile sync") });
   return { screen: within(dialog), requests };
 }
+
+it("clears the previous profile even when cancelling its review fails and retries only the new profile", async () => {
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { ...senderState(), card: profileId };
+    if (kind === "previewReceive") return {
+      profileId, reviewId: "previous", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: { kind: "receive", changes: [] },
+    };
+    if (kind === "cancel") throw Error("Browser sync worker stopped");
+  });
+  const input = await screen.findByRole("textbox", { name: "Received encrypted transfer code" });
+  fireEvent.input(input, { target: { value: "profile-A-only" } });
+  screen.getByRole("button", { name: "Review received settings" }).click();
+  const approve = await screen.findByRole("button", { name: "Approve and apply settings" });
+  const profiles = screen.getByRole("combobox", { name: "Browser profile" });
+  await waitFor(() => expect(profiles.disabled).toBe(false));
+  fireEvent.change(profiles, { target: { value: target } });
+  await screen.findByText("Browser sync worker stopped");
+  expect(approve.isConnected).toBe(false);
+  expect(input.isConnected).toBe(false);
+  expect(screen.queryByRole("textbox", { name: "Public pairing code" })).toBeNull();
+  const retry = screen.getByRole("button", { name: "Reload sync status" });
+  expect(document.activeElement).toBe(retry);
+  retry.click();
+  expect((await screen.findByRole("textbox", { name: "Public pairing code" })).value).toBe(target);
+  await waitFor(() => expect(document.activeElement).toBe(profiles));
+  retry.click();
+  expect(screen.getByRole("textbox", { name: "Received encrypted transfer code" }).value).toBe("");
+  expect(requests.slice(-2)).toEqual([{ kind: "cancel", reviewId: "previous" }, { kind: "state", profileId: target }]);
+});
+
+it("preserves a confirmed restore when reading the updated history fails and retries without writing", async () => {
+  let reads = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") {
+      if (++reads === 2) throw Error("Browser sync worker stopped");
+      return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 1 }] };
+    }
+    if (kind === "previewBookmarkHistory") return {
+      profileId, reviewId: "saved-review", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: { kind: "receiveBookmarks", restoring: true, tree: { folders: [], bookmarks: [bookmark("link", "Guide", 0)] } },
+    };
+    if (kind === "approve") return { kind: "receiveBookmarks" };
+  });
+  (await screen.findByRole("button", { name: "Preview bookmark version" })).click();
+  const restore = await screen.findByRole("button", { name: "Restore selected bookmarks" });
+  screen.getByRole("checkbox", { name: /Guide/ }).click();
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  restore.click();
+  await screen.findByText("Browser sync worker stopped");
+  expect(screen.getByRole("status").textContent).toBe("Bookmark version restored");
+  expect(restore.isConnected).toBe(false);
+  screen.getByRole("button", { name: "Reload sync status" }).click();
+  await screen.findByRole("button", { name: "Preview bookmark version" });
+  expect(screen.getByRole("alert").textContent).toBe("");
+  expect(requests.map(r => r.kind)).toEqual(["profiles", "state", "previewBookmarkHistory", "approve", "state", "state"]);
+});
+
+it.each([
+  ["previewPeer", "Review pairing", "Approve pairing", "pair"],
+  ["previewRevoke", "Review revocation", "Revoke pairing", "revoke"],
+  ["previewSend", "Review settings to send", "Approve and create transfer", "send"],
+  ["previewReceive", "Review received settings", "Approve and apply settings", "receive"],
+  ["previewSettingHistory", "Preview settings version", "Restore reviewed settings", "receive"],
+])("requires a fresh %s confirmation after an interrupted approval", async (kind, action, approval, operation) => {
+  let attempt = 0;
+  const { screen, requests } = await openSync(request => {
+    if (request.kind === "state") return {
+      ...senderState(), peerFingerprint: operation === "pair" ? null : fingerprint,
+      settingHistory: [{ id: "saved", created: 1700000000, count: 1 }],
+    };
+    if (request.kind === kind) return {
+      profileId: source, peerFingerprint: fingerprint, peerProfileId: peer, reviewId: "attempt-" + ++attempt,
+      preview: { kind: operation, restoring: Boolean(request.snapshot), changes: [] },
+    };
+    if (request.kind === "approve") {
+      if (request.reviewId === "attempt-1") throw Error("Browser sync worker stopped");
+      return { kind: operation, transfer: "synthetic-transfer" };
+    }
+  });
+  const start = await screen.findByRole("button", { name: action });
+  if (operation === "send") screen.getByRole("checkbox", { name: "Search engine" }).click();
+  if (kind === "previewPeer" || kind === "previewReceive") {
+    const input = screen.getByRole("textbox", { name: /Other device's public pairing code|Received encrypted transfer code/ });
+    fireEvent.input(input, { target: { value: "synthetic-code" } });
+  }
+  start.click();
+  const stale = await screen.findByRole("button", { name: approval });
+  screen.getByRole("checkbox", { name: /fingerprint/ }).click();
+  stale.click();
+  await screen.findByText("Browser sync worker stopped");
+  expect(stale.isConnected).toBe(false);
+  expect(document.activeElement).toBe(start);
+  start.click();
+  const fresh = await screen.findByRole("button", { name: approval });
+  expect(fresh.disabled).toBe(true);
+  const consent = screen.getByRole("checkbox", { name: /fingerprint/ });
+  expect(consent.checked).toBe(false);
+  stale.click();
+  expect(requests.filter(r => r.kind === "approve")).toHaveLength(1);
+  consent.click();
+  fresh.click();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Browser profile" }).disabled).toBe(false));
+  expect(requests.filter(r => r.kind === "approve").map(r => r.reviewId)).toEqual(["attempt-1", "attempt-2"]);
+  expect(requests.some(r => r.kind === "cancel")).toBe(false);
+});
+
+it("consumes identity recovery once, even when the reply is lost or the dialog closes mid-request", async () => {
+  let attempt = 0;
+  const reply = Promise.withResolvers();
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { identityRecovery: "keyUnreadable", canReviewRecovery: true };
+    if (kind === "previewRecovery") return { profileId, reviewId: "rebuild-" + ++attempt, affectedProfileCount: 2 };
+    if (kind === "approveRecovery") {
+      if (attempt === 1) throw Error("Browser sync worker stopped");
+      return reply.promise;
+    }
+  });
+  const start = await screen.findByRole("button", { name: "Review sync recovery" });
+  start.click();
+  const stale = await screen.findByRole("button", { name: "Rebuild sync identity" });
+  screen.getByRole("checkbox").click();
+  stale.click();
+  await screen.findByText("Browser sync worker stopped");
+  expect(stale.isConnected).toBe(false);
+  expect(document.activeElement).toBe(start);
+  start.click();
+  const fresh = await screen.findByRole("button", { name: "Rebuild sync identity" });
+  expect(fresh.disabled).toBe(true);
+  stale.click();
+  screen.getByRole("checkbox").click();
+  fresh.click();
+  const dialog = fresh.closest("dialog");
+  dialog.close();
+  reply.resolve({ kind: "identityRecovered" });
+  await reply.promise;
+  await waitFor(() => expect(start.closest("section").inert).toBe(false));
+  expect(requests.filter(r => r.kind === "approveRecovery").map(r => r.reviewId)).toEqual(["rebuild-1", "rebuild-2"]);
+  expect(requests.some(r => r.kind === "cancel")).toBe(false);
+  expect(requests.filter(r => r.kind === "state")).toHaveLength(1);
+});
+
+it("retries the active profile read after applying settings without replaying an approval", async () => {
+  setLocale("zh-CN");
+  const onRestore = vi.fn().mockRejectedValueOnce(Error("Browser sync worker stopped")).mockResolvedValue(undefined);
+  const request = vi.fn(async ({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "previewReceive") return {
+      profileId, peerProfileId: peer, peerFingerprint: fingerprint, reviewId: "updated-settings",
+      preview: { kind: "receive", changes: [{ field: "verticalTabs", current: false, value: true }] },
+    };
+    if (kind === "approve") return { kind: "receive" };
+  });
+  const dialog = showBrowserProfileSync({ profiles, request, onRestore, onClose: vi.fn() });
+  const screen = within(dialog);
+  (await screen.findByRole("button", { name: t("Review received settings") })).click();
+  const approve = await screen.findByRole("button", { name: t("Approve and apply settings") });
+  screen.getByRole("checkbox", { name: t("I verified this complete fingerprint with the other device.") }).click();
+  approve.click();
+  const retry = await screen.findByRole("button", { name: "重新读取同步状态" });
+  await waitFor(() => expect(document.activeElement).toBe(retry));
+  expect(document.getElementById(retry.getAttribute("aria-describedby")).textContent).toBe("重新读取同步状态不会重复执行刚才的操作。");
+  expect(screen.getByRole("alert").textContent).toBe("浏览器同步已停止");
+  expect(screen.getByRole("status").textContent).toBe("已应用浏览器配置");
+  retry.click();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: t("Browser profile") }).disabled).toBe(false));
+  expect(onRestore.mock.calls).toEqual([[source], [source]]);
+  expect(request.mock.calls.map(([request]) => request.kind)).toEqual(["state", "previewReceive", "approve", "state"]);
+  dialog.close();
+});
+
+it.each([true, false])("localizes all location choices in the Chinese review (restoring=%s)", async restoring => {
+  setLocale("zh-CN");
+  const { screen } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "snapshot", created: 1700000000, count: 1 }] };
+    return {
+      profileId, reviewId: "location", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: {
+        kind: "receiveBookmarks", restoring,
+        tree: { folders: [], bookmarks: [bookmark("guide", "手册", 0)] },
+        linkChanges: { guide: { kind: "update", destination: { previous: ["文档"], incoming: [] } } },
+      },
+    };
+  });
+  (await screen.findByRole("button", { name: restoring ? "预览书签版本" : "预览收到的设置" })).click();
+  const choice = await screen.findByRole("combobox", { name: "手册 · 书签位置" });
+  expect(Array.from(choice.options, item => [item.value, item.textContent])).toEqual([
+    ["", "请选择"], ["local", "保留本机"], ["incoming", restoring ? "采用已保存版本" : "采用对方"],
+  ]);
+});
 
 it("binds the normal settings entry to B, previews only selected values, and requires the fingerprint confirmation", async () => {
   const { screen, requests } = await openSync(({ kind, profileId }) => {
@@ -152,15 +351,6 @@ it("explains unavailable bookmarks and approves only selectable entries in the n
   expect(requests).toContainEqual({
     kind: "approve", profileId: source, reviewId: "pending-bookmarks", fingerprint, confirmed: true, bookmarkIds: ["new"],
   });
-});
-
-const bookmark = (id, title, position) => ({ id, title, position, url: "https://example.test/", folderId: null });
-const senderState = () => ({
-  deviceFingerprint: "b".repeat(64), card: "public-code", peerFingerprint: fingerprint, bookmarkReady: true,
-});
-const senderPreview = (profileId, bookmarks) => ({
-  reviewId: "pending-bookmarks", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
-  preview: { kind: "sendBookmarks", tree: { folders: [], bookmarks } },
 });
 
 it.each([
@@ -257,7 +447,10 @@ it("requires a fresh catalog after a stale selection and clears preview on profi
 });
 
 
-it("requires a fresh selection and device confirmation after a bookmark approval expires", async () => {
+it.each([
+  ["Browser sync changed; review the operation again", "Bookmarks changed. Open the bookmark chooser again."],
+  ["Browser sync worker stopped", "Browser sync worker stopped"],
+])("requires a fresh selection and device confirmation after a bookmark approval fails with %s", async (failure, reopen) => {
   const outdated = bookmark("outdated", "Previously selected bookmark", 0);
   const updated = bookmark("updated", "Newly selected bookmark", 0);
   const confirmed = "I verified this complete fingerprint with the other device.";
@@ -272,7 +465,7 @@ it("requires a fresh selection and device confirmation after a bookmark approval
     }
     if (kind === "approve" && reviewId === "review-7") {
       catalogVersion = 8;
-      return Promise.reject("Browser sync changed; review the operation again");
+      return Promise.reject(failure);
     }
     if (kind === "approve" && reviewId === "review-8") return { kind: "send", transfer: "fresh-encrypted-code" };
     return null;
@@ -289,7 +482,6 @@ it("requires a fresh selection and device confirmation after a bookmark approval
   outdatedApproval.click();
   outdatedApproval.click();
 
-  const reopen = "Bookmarks changed. Open the bookmark chooser again.";
   await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(reopen));
   expect(document.activeElement).toBe(choose);
   expect(screen.queryByRole("button", { name: "Approve bookmark transfer" })).toBeNull();
@@ -405,10 +597,11 @@ it("reviews device-wide identity recovery, permits cancellation and only rebuild
   confirmed.click();
   fireEvent.click(screen.getByRole("button", { name: "Rebuild sync identity" }));
   expect((await screen.findByRole("textbox", { name: "Public pairing code" })).value).toBe("new-public-code");
-  expect(screen.getByRole("status").textContent).toBe("Browser sync identity rebuilt. Pair your devices again.");
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Browser sync identity rebuilt. Pair your devices again."));
   expect(requests.filter(request => request.kind === "approveRecovery")).toEqual([
     { kind: "approveRecovery", profileId: source, reviewId: "recovery-2", confirmed: true },
   ]);
+  expect(requests.filter(request => request.kind === "cancel")).toEqual([{ kind: "cancel", reviewId: "recovery-1" }]);
 });
 
 it("revokes a local pairing when the peer is unavailable, after explicit local fingerprint review", async () => {
