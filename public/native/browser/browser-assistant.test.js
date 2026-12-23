@@ -1072,6 +1072,64 @@ it("keeps the selection-only scope after rereading a tab that no longer has sele
 });
 
 
+it.each([
+  ["another tab at the same URL", { tab: "extra" }],
+  ["an obsolete document", { documentRevision: 2 }],
+  ["an unversioned document", { documentRevision: undefined }],
+])("keeps the current assistant and question when a refresh returns %s", async (_, mismatch) => {
+  let reads = 0;
+  const handoff = vi.fn();
+  const { host, assistant } = await openControlledAssistant({
+    target: browserComparisonSession, handoff,
+    capturePage: source => ++reads === 2
+      ? { ...source, ...mismatch, page: { ...source.page, text: "Unrelated content" } } : source,
+  });
+  const question = getByRole(assistant, "textbox", { name: "Question about this page" });
+  question.value = "Keep this question";
+  question.dispatchEvent(new Event("input", { bubbles: true }));
+  getByRole(host, "button", { name: "Read page" }).click();
+  await waitFor(() => expect(host.textContent).toContain("Page changed. Read it again."));
+  expect(reads).toBe(2);
+  expect(getByRole(assistant, "textbox", { name: "Question about this page" })).toBe(question);
+  expect(question.value).toBe("Keep this question");
+  expect(getByRole(assistant, "textbox", { name: "Page content" }).value).toContain(capture.page.text);
+  expect(handoff).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["unselected tab at the same URL", { tab: "extra" }],
+  ["different URL", { url: "https://example.invalid/changed" }],
+  ["different revision", { documentRevision: 2 }],
+  ["missing revision", { documentRevision: undefined }],
+])("rejects a mismatched comparison capture (%s) before review and allows a fresh read", async (_, { url, ...mismatch }) => {
+  const handoff = vi.fn(), modelGateway = comparisonGateway();
+  let wrong = true;
+  const { panel, readTabs } = await openControlledComparison({
+    target: browserComparisonSession, handoff, modelGateway,
+    capturePage: source => source.tab === "chosen" && wrong ? {
+      ...source, ...mismatch, page: { ...source.page, url: url ?? source.page.url, text: "Unrelated content" },
+    } : source,
+  });
+  const read = panel.getByRole("button", { name: "Read selected tabs" });
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  const send = panel.getByRole("button", { name: "Send reviewed tabs and compare" });
+  read.click();
+  await waitFor(() => expect(readTabs()).toEqual(["source", "chosen"]));
+  await waitFor(() => expect(read.disabled).toBe(false));
+  expect(panel.queryAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(0);
+  expect(panel.getByRole("status").textContent).toContain("changed");
+  expect(draft.disabled).toBe(true);
+  expect(send.disabled).toBe(true);
+  wrong = false;
+  read.click();
+  await waitFor(() => expect(draft.disabled).toBe(false));
+  draft.click();
+  await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+  expect(handoff.mock.calls[0][0].prompt).not.toContain("Unrelated content");
+  expect(readTabs()).toEqual(["source", "chosen", "chosen", "source", "chosen"]);
+  expect(modelRequests(modelGateway)).toHaveLength(0);
+});
+
 it("does not submit a reviewed tab after a same-address replacement", async () => {
   const modelGateway = comparisonGateway();
   let chosenReads = 0;

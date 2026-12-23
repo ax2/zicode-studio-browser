@@ -1760,6 +1760,11 @@ export function setupBrowserApp(options = {}) {
       if (sameActivation()) throw error;
     }
   }
+  function matchesPageCapture(capture, id, url) {
+    // A tab can be reloaded at the same URL. Older status replies may omit its revision.
+    return capture?.tab === id && capture.page?.url === url && Boolean(capture.documentRevision) &&
+      (!documentRevisions.has(id) || documentRevisions.get(id) === capture.documentRevision);
+  }
   async function readPage() {
     const tab = selected();
     if (tab?.localPdf || blocked() || assistant.querySelector('[aria-busy="true"]')) return;
@@ -1768,19 +1773,17 @@ export function setupBrowserApp(options = {}) {
     }
     const url = tab.url, version = pageVersions.get(tab.id);
     const dismissal = captureDismissals;
-    let owner = questionScope();
-    const sameDocument = () => active === tab.id && selected()?.url === url &&
-      !navigationStates.has(tab.id) && pageVersions.get(tab.id) === version;
+    let owner = questionScope(), capture, canOpenConversation;
+    const sameDocument = () => active === tab.id && selected()?.url === url && pageAvailable(tab.id) &&
+      !navigationStates.has(tab.id) && pageVersions.get(tab.id) === version && matchesPageCapture(capture, tab.id, url);
     const ensureOpenSource = () => {
       if (blocked() || !sameDocument()) throw new Error(t("Page changed. Read it again."));
       if (questionScope() !== owner) throw new Error(t("Page or conversation changed. Read the page again."));
     };
-    let capture, canOpenConversation;
     try {
       capture = await invoke("browser_capture_page", { tab: tab.id, expectedUrl: url });
       if (dismissal !== captureDismissals) return;
       ensureOpenSource();
-      if (capture.page.url !== url) throw new Error(t("Page changed. Read it again."));
       canOpenConversation = getTarget()?.runtimeMode === "tools" && await canOpenDraftConversation?.();
       if (dismissal !== captureDismissals) return;
       ensureOpenSource();
@@ -1838,6 +1841,7 @@ export function setupBrowserApp(options = {}) {
       if (!sourceIsCurrent(source)) throw new Error(t("A selected tab changed. Reopen the page preview and try again."));
       const data = await invoke("browser_capture_page", { tab: source.tab, expectedUrl: source.url });
       if (!sourceIsCurrent(source)) throw new Error(t("A selected tab changed. Reopen the page preview and try again."));
+      if (!matchesPageCapture(data, source.tab, source.url)) throw new Error(t("Page or conversation changed. Read the page again."));
       return data;
     };
     const requestFor = source => source.tab === tab.id
