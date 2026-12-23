@@ -4,16 +4,23 @@ Studio SDK 1.0 的原生 JavaScript 浏览器应用。仓库包含地址栏、�
 
 ## 开发和调试
 
-使用 Node 22 和 Bun 1.4.3。安装依赖并运行以下命令，打开 Vite 打印的 127.0.0.1 地址。
+浏览器可在本仓库独立开发、测试和提交 PR，无需启动桌面端或其他子应用。使用 Node 22 和 Bun 1.4.3，在仓库根目录安装依赖并启动前端，打开 Vite 打印的 127.0.0.1 地址。
 
 ```sh
 bun install --frozen-lockfile
-bun run dev
+bun run dev --port 5195 --strictPort
 ```
 
 默认内存模式支持热更新，刷新清空数据。输入示例地址 https://docs.example/guide，尝试前进、后退、新建标签、收藏、查看历史。示例页面由本机渲染，地址和搜索词不会发送至目标网站。仅使用测试网址，不要输入凭据或敏感信息。
 
 `bun run dev:native` 使用同一套界面和独立的 Rust SQLite 宿主，需要 Rust stable 和本机 C++ 编译工具。标签、书签和历史分别保存到独立测试库。可设置 STUDIO_BROWSER_DEV_DIR 指定调试根目录，默认为 .cache/dev。数据库位于 browser-sandbox/metadata.sqlite3。书签和历史使用桌面端业务模块，标签会话由调试宿主模拟。两个模式都不加载系统浏览器用户数据。
+
+与其他子应用并行开发时，建议前端用 5195，原生调试用 5185。要固定原生调试端口，可分两步启动。端口被占用时 `--strictPort` 会停止启动，请另选空闲端口并保留已有服务。
+
+```sh
+cargo build --locked --manifest-path native/Cargo.toml
+bun run dev --mode native --port 5185 --strictPort
+```
 
 关闭多个标签页后，可在「浏览器选项 → 查找已关闭的标签页」按标题或地址恢复其中一个。每个调试资料最多保留 50 条关闭记录。内存模式刷新即清空，原生模式重启后仍可查找。
 
@@ -27,12 +34,12 @@ bun run test:native
 bun run smoke:native
 ```
 
-verify 运行前端测试、构建和快照打包，需要 Git 提交。原生冒烟测试在一次性目录启动三次服务，核对数据持久化、已关闭标签的选择性恢复、过期写入和同源限制。
+`verify` 运行前端测试、构建和快照打包，需要 Git 提交。`bun run test public/native/browser/browser-profile-sync.test.js` 可单独复核书签冲突审阅，使用合成的宿主回复。`test:native` 覆盖 SQLite 书签移动、排序和旧修订写入保护。原生冒烟测试在一次性目录启动三次服务，核对数据持久化、已关闭标签的选择性恢复、过期写入和同源限制。实际双机同步与离线重连仍需在受控环境验收。
 
 修改 package.json 版本后提交到 main，推送同名 vX.Y.Z 标签。Windows CI 通过后发布 studio-browser.json。仅 public/native/browser 下的应用 JS、测试与 CSS、中文词条和 scripts/pack.mjs 列出的原生模块与页面提取脚本会进入快照。独立调试宿主、SDK 副本、测试夹具与本地数据不会写回桌面仓库。
 
 桌面端通过 public/native/studio-browser-sdk.js 提供 SDK 适配器，独立版在对应位置提供隔离实现。新增宿主能力应先核对双方接口及 SDK 版本。新增原生模块需同步更新桌面端 scripts/studio-app.mjs 的文件清单。
 
-[主项目](https://github.com/ax2/zicode-studio-desktop) 每六小时检查稳定版，也可手动触发 studio-browser.yml。工作流校验版本、摘要、提交、SDK 和路径并执行回归测试。自动升级 PR 合并后，主项目即使用该版本。
+[主项目](https://github.com/ax2/zicode-studio-desktop) 每六小时检查稳定版，也可手动触发 studio-browser.yml。每个子应用单独提交升级 PR。工作流校验版本、摘要、提交、SDK 和路径并执行回归测试。桌面端构建时按已合入的锁文件恢复各应用，浏览器子仓的开发分支和待合入升级不会改变桌面发版内容。
 
-桌面仓库按锁文件在构建时恢复应用。定时任务会合并同批发布的升级，所有检查通过后自动合并 PR。标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。
+标签发布要求工作树干净，包小于 8 MiB 且最多 500 个文件。详见[交付流程](https://github.com/ax2/zicode-studio-desktop/blob/main/docs/studio-apps.md)。

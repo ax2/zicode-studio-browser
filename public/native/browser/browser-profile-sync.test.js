@@ -553,6 +553,85 @@ it("requires every selected conflict to be resolved and clears choices on desele
   });
 });
 
+it.each([
+  ["previewBookmarkHistory", "Preview bookmark version", "Restore selected bookmarks", "Browser sync changed; review the operation again"],
+  ["previewReceive", "Review received settings", "Approve selected bookmark changes", "Browser sync worker stopped"],
+])("requires a fresh location decision after a failed %s approval", async (kind, action, approval, failure) => {
+  const restoring = kind === "previewBookmarkHistory";
+  const title = "跨文件夹的中文书签".repeat(12);
+  let attempt = 0;
+  const { screen, requests } = await openSync(request => {
+    if (request.kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 4 }] };
+    if (request.kind === kind) return {
+      reviewId: `review-${++attempt}`, profileId: source, peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: {
+        kind: "receiveBookmarks", restoring,
+        tree: {
+          folders: [
+            { id: "empty", title: "空目录", parentId: "dest", position: 1 },
+            { id: "dest", title: "目标", parentId: null, position: 0 },
+          ],
+          bookmarks: [
+            { ...bookmark("same-url", "同网址", 2), folderId: "dest" },
+            { ...bookmark("moved", title, 0), folderId: "dest" },
+          ],
+        },
+        selectionExclusions: [{ id: "dest", reason: "existingParent" }],
+        linkChanges: { moved: { kind: "update", destination: {
+          previous: attempt === 1 ? ["原目录"] : ["新目录"], incoming: ["目标"],
+        } } },
+      },
+    };
+    if (request.kind === "approve") {
+      if (request.reviewId === "review-1") throw restoring ? new Error(failure) : failure;
+      return { kind: "receiveBookmarks" };
+    }
+  });
+  const preview = await screen.findByRole("button", { name: action });
+  const transfer = screen.getByRole("textbox", { name: "Received encrypted transfer code" });
+  if (!restoring) fireEvent.input(transfer, { target: { value: "synthetic-transfer" } });
+  preview.click();
+  const stale = await screen.findByRole("button", { name: approval });
+  const tree = within(screen.getByRole("group", { name: "Select bookmarks and folders" }));
+  const boxes = tree.getAllByRole("checkbox");
+  expect(boxes[0].disabled).toBe(true);
+  expect(boxes[1]).toBe(tree.getByRole("checkbox", { name: /跨文件夹/ }));
+  expect(boxes[2]).toBe(tree.getByRole("checkbox", { name: /空目录/ }));
+  expect(boxes[3]).toBe(tree.getByRole("checkbox", { name: /同网址/ }));
+  expect(tree.getByText("Local value · 原目录")).toBeTruthy();
+  boxes[1].click();
+  fireEvent.change(tree.getByRole("combobox"), { target: { value: "incoming" } });
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  stale.click();
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(failure));
+  fireEvent.click(stale);
+  expect(requests.filter(r => r.kind === "approve")).toHaveLength(1);
+  expect(stale.isConnected).toBe(false);
+  expect(document.activeElement).toBe(preview);
+  if (!restoring) expect(transfer.value).toBe("synthetic-transfer");
+
+  preview.click();
+  const fresh = await screen.findByRole("button", { name: approval });
+  expect(screen.getByText("Local value · 新目录")).toBeTruthy();
+  const check = screen.getByRole("checkbox", { name: /跨文件夹/ });
+  const confirmed = screen.getByRole("checkbox", { name: /I verified/ });
+  const location = screen.getByRole("combobox", { name: /Bookmark location/ });
+  expect(check.checked).toBe(false);
+  expect(confirmed.checked).toBe(false);
+  expect(location.value).toBe("");
+  check.click();
+  confirmed.click();
+  expect(fresh.disabled).toBe(true);
+  fireEvent.change(location, { target: { value: "local" } });
+  fresh.click();
+  await screen.findByText(restoring ? "Bookmark version restored" : "Selected bookmark changes applied");
+  expect(requests.filter(r => r.kind === "approve")).toEqual(["incoming", "local"].map((destination, index) => ({
+    kind: "approve", profileId: source, reviewId: `review-${index + 1}`, fingerprint, confirmed: true,
+    bookmarkIds: ["moved"], reviewedChanges: ["moved"], conflictChoices: { moved: { destination } },
+  })));
+  expect(requests.some(r => r.kind === "cancel")).toBe(false);
+});
+
 it("only saves versions by choice and requires reviewed entries to restore a local version", async () => {
   const { screen, requests } = await openSync(({ kind }) => {
     if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 1 }] };
