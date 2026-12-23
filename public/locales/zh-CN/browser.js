@@ -524,6 +524,7 @@ export default {
   "Unsupported browser sync transfer version": "不支持此浏览器传输版本",
   "Browser profile sync is unavailable in private windows": "隐私窗口无法同步浏览器配置",
   "Browser sync preview is unavailable": "无法读取浏览器同步预览",
+  "Could not confirm the sync result. Check the current profile before trying again.": "无法确认同步结果，请先检查当前浏览器配置再重试。",
   "Browser sync worker stopped": "浏览器同步已停止",
   "Reload sync status": "重新读取同步状态",
   "Reloading the sync status will not repeat the operation.": "重新读取同步状态不会重复执行刚才的操作。",

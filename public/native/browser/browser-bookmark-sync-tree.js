@@ -19,27 +19,62 @@ function folderPath(names) {
   return names.length ? names.join(" › ") : t("Bookmarks root");
 }
 
-// The Host validates parent relationships and resolves the selected destination.
+const hasText = value => typeof value === "string" && Boolean(value.trim());
+const hasPath = names => Array.isArray(names) && names.every(hasText);
+
+function canReview(change, folder) {
+  if (folder) return change?.kind === "folderTitle" && change.destination == null && change.url == null &&
+    hasText(change.title) && hasText(change.previousTitle);
+  if (change?.kind === "restore") return true;
+  if (change?.kind !== "update") return false;
+  const { title, previousTitle, titleConflict, url, previousUrl, urlConflict, destination } = change;
+  if ((title != null || titleConflict) && !(hasText(title) && hasText(previousTitle))) return false;
+  if ((url != null || urlConflict) && !(hasText(url) && hasText(previousUrl))) return false;
+  if (destination != null && !(hasPath(destination.previous) && hasPath(destination.incoming))) return false;
+  return title != null || url != null || destination != null;
+}
+
+// Confirm only a complete preview. The host still resolves and validates the destination.
 export function createBookmarkSyncTree(
-  { folders, bookmarks },
+  tree,
   { selectable = false, restoring = false, selectionExclusions = [], linkChanges = {}, onSelection = () => {} } = {},
 ) {
+  function invalid() {
+    throw new Error(restoring ? "This bookmark version is unavailable. Review another version." : "Browser sync preview is unavailable");
+  }
+  if (!Array.isArray(tree?.folders) || !Array.isArray(tree.bookmarks) || !Array.isArray(selectionExclusions)) invalid();
+  const { folders, bookmarks } = tree;
   const group = element("fieldset");
   group.className = "browser-bookmark-sync-tree";
   group.append(element("legend", selectable ? "Select bookmarks and folders" : "Bookmarks in this transfer"));
   const entries = new Map(), inputs = new Map();
-  const decisions = new Map();
-  const exclusions = new Map(selectionExclusions.map(({ id, reason }) => [id, reason]));
-  function add(entry, parent) {
+  const decisions = new Map(), exclusions = new Map();
+  const ids = new Set(), folderIds = new Set();
+  const changes = new Map(Object.entries(linkChanges ?? {}));
+  function add(entry, folder) {
+    if (!hasText(entry?.id) || ids.has(entry.id) || !hasText(entry.title) || (!folder && !hasText(entry.url))) invalid();
+    if (entry.position != null && (!Number.isInteger(entry.position) || entry.position < 0 || entry.position > 0xffffffff)) invalid();
+    ids.add(entry.id);
+    if (folder) folderIds.add(entry.id);
+    const parent = folder ? entry.parentId : entry.folderId;
     if (!entries.has(parent)) entries.set(parent, []);
     entries.get(parent).push(entry);
   }
-  for (const folder of folders) add(folder, folder.parentId);
-  for (const bookmark of bookmarks) add(bookmark, bookmark.folderId);
+  for (const folder of folders) add(folder, true);
+  for (const bookmark of bookmarks) add(bookmark, false);
+  for (const item of selectionExclusions) {
+    if (!ids.has(item?.id) || !hasText(item.reason)) invalid();
+    exclusions.set(item.id, item.reason);
+  }
+  for (const [id, change] of changes) {
+    if (!ids.has(id) || !canReview(change, folderIds.has(id))) invalid();
+  }
   const selection = () => [...inputs].filter(([, input]) => input.checked && !input.disabled).map(([id]) => id);
+  let rendered = 0;
   function children(parent) {
     const list = element("ul");
     for (const entry of (entries.get(parent) ?? []).sort(orderBookmarkRows)) {
+      rendered++;
       const row = element("li");
       const label = element(selectable ? "label" : "div");
       if (selectable) {
@@ -56,7 +91,7 @@ export function createBookmarkSyncTree(
         inputs.set(entry.id, check);
         label.append(check);
       }
-      const change = linkChanges[entry.id];
+      const change = changes.get(entry.id);
       const title = element("span");
       const rename = change?.kind === "folderTitle";
       if (rename) {
@@ -114,7 +149,7 @@ export function createBookmarkSyncTree(
       }
       const exclusion = exclusionLabels[exclusions.get(entry.id)];
       if (selectable && exclusion) label.append(element("small", exclusion));
-      if (entries.has(entry.id)) row.append(children(entry.id));
+      if (folderIds.has(entry.id) && entries.has(entry.id)) row.append(children(entry.id));
       list.append(row);
     }
     return list;
@@ -122,12 +157,14 @@ export function createBookmarkSyncTree(
   if (folders.length || bookmarks.length) {
     if (selectable) group.append(element("p", "Parent folders are included with selected entries."));
     group.append(children(null));
+    // Duplicates are rejected above, so any unreachable row means a broken parent or cycle.
+    if (rendered !== ids.size) invalid();
   } else {
     group.append(element("p", "This browser window has no bookmarks."));
   }
   function approval() {
     const bookmarkIds = selection();
-    const reviewedChanges = bookmarkIds.filter(id => Object.hasOwn(linkChanges, id));
+    const reviewedChanges = bookmarkIds.filter(id => changes.has(id));
     const result = reviewedChanges.length ? { bookmarkIds, reviewedChanges } : { bookmarkIds };
     for (const id of reviewedChanges) {
       if (!decisions.has(id)) continue;
