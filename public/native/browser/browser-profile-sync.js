@@ -82,7 +82,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   let busy = false;
   let review = null;
   let revision = 0;
-  let nextFocus;
+  let nextFocus, nextConfirmation;
 
   function call(kind, args) {
     return request({ kind, profileId: target.value, ...args });
@@ -113,6 +113,8 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       if (dialog.open) error.textContent = t(String(cause?.message ?? cause));
     } finally {
       busy = content.inert = preview.inert = target.disabled = close.disabled = false;
+      if (dialog.open && nextConfirmation) status.textContent = t(nextConfirmation);
+      nextConfirmation = undefined;
       if (dialog.open && nextFocus?.isConnected) nextFocus.focus();
       nextFocus = undefined;
     }
@@ -134,6 +136,29 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     preview.replaceChildren();
     nextFocus = chooser;
     throw new Error("Bookmarks changed. Open the bookmark chooser again.", { cause });
+  }
+
+  function reviewButton(label, kind, readArgs) {
+    const trigger = button(label, () => void run(() => reviewOperation(kind, readArgs?.(), trigger)));
+    return trigger;
+  }
+
+  async function submitReview(command, args, current, retryButton) {
+    // Approval may consume the review even if the reply never arrives. Never cancel or replay it.
+    const { reviewId, kind } = review;
+    review = null;
+    try {
+      return await call(command, { reviewId, ...args });
+    } catch (cause) {
+      if (current()) {
+        if (kind === "previewBookmarkSend" && (cause?.message ?? cause) === staleReviewMessage) {
+          requireFreshBookmarkSelection(retryButton, cause);
+        }
+        preview.replaceChildren();
+        nextFocus = retryButton;
+      }
+      throw cause;
+    }
   }
 
   async function reviewOperation(kind, args, retryButton) {
@@ -177,44 +202,22 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const approve = button(actionTitle, () => {
       if (!current() || review !== pending || approve.disabled) return;
       void run(async () => {
-        // The Host can consume the review before replying. Do not cancel it on close while approval is pending.
-        review = null;
-        let approved;
-        try {
-          approved = await call("approve", {
-            reviewId, fingerprint: peerFingerprint, confirmed: peer.input.checked,
-            ...bookmarkSelection?.approval(),
-            ...(keepVersion.checked ? { keepVersion: true } : {}),
-          });
-        } catch (cause) {
-          if (current()) {
-            if (bookmarkSend && (cause?.message ?? cause) === staleReviewMessage) {
-              requireFreshBookmarkSelection(retryButton, cause);
-            }
-            // A failed reply can leave the outcome unknown. Never replay a bookmark write.
-            if (details.kind === "receiveBookmarks") {
-              preview.replaceChildren();
-              nextFocus = retryButton;
-            } else {
-              review = pending;
-            }
-          }
-          throw cause;
-        }
+        const approved = await submitReview("approve", {
+          fingerprint: peerFingerprint, confirmed: peer.input.checked,
+          ...bookmarkSelection?.approval(),
+          ...(keepVersion.checked ? { keepVersion: true } : {}),
+        }, current, retryButton);
         if (!current()) return;
         preview.replaceChildren();
         if (approved.kind === "send") {
           preview.append(textField("Encrypted transfer code", approved.transfer, true)[0]);
+        } else if (approved.kind === "receive") {
+          await refresh({ confirmation: "Browser sync settings applied", restoreSettings: true });
+        } else if (approved.kind === "receiveBookmarks") {
+          await refresh({ confirmation: details.restoring ? "Bookmark version restored" :
+            hasChanges ? "Selected bookmark changes applied" : "Browser bookmarks added" });
         } else {
-          await refresh();
-          if (approved.kind === "receive") {
-            await onRestore(result.profileId);
-            status.textContent = t("Browser sync settings applied");
-          } else if (approved.kind === "receiveBookmarks") {
-            status.textContent = details.restoring ? t("Bookmark version restored") : hasChanges ? t("Selected bookmark changes applied") : t("Browser bookmarks added");
-          } else {
-            status.textContent = t(approved.kind === "pair" ? "Browser sync device paired" : "Browser sync device revoked");
-          }
+          await refresh({ confirmation: approved.kind === "pair" ? "Browser sync device paired" : "Browser sync device revoked" });
         }
       });
     }, true);
@@ -281,11 +284,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       button("Cancel", () => void run(discard)), reviewBookmarks);
   }
 
-  async function reviewRecovery() {
+  async function reviewRecovery(retryButton) {
     await discard();
     const at = revision;
     const result = await call("previewRecovery");
-    if (!dialog.open || at !== revision || result.profileId !== target.value) {
+    const current = () => dialog.open && at === revision && result.profileId === target.value;
+    if (!current()) {
       await request({ kind: "cancel", reviewId: result.reviewId });
       return;
     }
@@ -294,11 +298,13 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const confirm = document.createElement("input");
     confirm.type = "checkbox";
     consent.prepend(confirm);
-    const approve = button("Rebuild sync identity", () => void run(async () => {
-      await call("approveRecovery", { reviewId: result.reviewId, confirmed: confirm.checked });
-      await refresh();
-      status.textContent = t("Browser sync identity rebuilt. Pair your devices again.");
-    }), true);
+    const approve = button("Rebuild sync identity", () => {
+      if (!current() || review !== result || !confirm.checked) return;
+      void run(async () => {
+        await submitReview("approveRecovery", { confirmed: true }, current, retryButton);
+        if (current()) await refresh({ confirmation: "Browser sync identity rebuilt. Pair your devices again." });
+      });
+    }, true);
     approve.disabled = true;
     confirm.onchange = () => { approve.disabled = !confirm.checked; };
     const actions = node("div");
@@ -312,19 +318,53 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     nextFocus = confirm;
   }
 
-  async function refresh() {
-    await discard();
+  async function refresh({ confirmation, restoreSettings = false } = {}) {
+    // Never leave controls for the old profile next to a newly selected profile.
     content.replaceChildren();
     const at = revision;
-    const state = await call("state");
-    if (!dialog.open || at !== revision) return;
+    const profileId = target.value;
+    const current = () => dialog.open && at === revision && target.value === profileId;
+    let state;
+    try {
+      await discard();
+      if (!current()) return;
+      if (restoreSettings) {
+        await onRestore(profileId);
+        if (!current()) return;
+        restoreSettings = false;
+      }
+      state = await call("state");
+    } catch (cause) {
+      if (!current()) return;
+      // A successful approval is final. Retry only reads, never the operation.
+      const retry = button("Reload sync status", () => {
+        if (!current() || !retry.isConnected) return;
+        void run(() => {
+          nextFocus = target;
+          return refresh({ confirmation, restoreSettings });
+        });
+      });
+      content.append(retry);
+      if (confirmation) {
+        const hint = node("p", "Reloading the sync status will not repeat the operation.");
+        hint.id = "browser-sync-reload-hint";
+        retry.setAttribute("aria-describedby", hint.id);
+        content.append(hint);
+      }
+      nextFocus = retry;
+      throw cause;
+    } finally {
+      if (current()) nextConfirmation = confirmation;
+    }
+    if (!current()) return;
     if (state.identityRecovery) {
       const reason = state.identityRecovery === "keyUnreadable"
         ? "Windows could not read this browser sync identity."
         : "Saved browser sync information has no local identity.";
       content.append(node("p", reason));
       if (state.canReviewRecovery) {
-        content.append(button("Review sync recovery", () => void run(reviewRecovery)));
+        const recover = button("Review sync recovery", () => void run(() => reviewRecovery(recover)));
+        content.append(recover);
       } else {
         content.append(node("p", "Select this window's active browser profile to review recovery."));
       }
@@ -334,14 +374,14 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const fingerprint = node("code");
     fingerprint.textContent = state.deviceFingerprint;
     const ownProfile = node("p", "This browser profile ID");
-    const profileId = node("code");
-    profileId.textContent = target.value;
-    content.append(own, fingerprint, ownProfile, profileId, textField("Public pairing code", state.card, true)[0]);
+    const profileCode = node("code");
+    profileCode.textContent = profileId;
+    content.append(own, fingerprint, ownProfile, profileCode, textField("Public pairing code", state.card, true)[0]);
     if (!state.peerFingerprint) {
       const [wrapper, card] = textField("Other device's public pairing code", "", false, 4096);
       card.oninput = () => discardOnEdit("previewPeer");
       content.append(node("p", "Approve the pairing in both browser profiles."), wrapper,
-        button("Review pairing", () => void run(() => reviewOperation("previewPeer", { card: card.value.trim() }))));
+        reviewButton("Review pairing", "previewPeer", () => ({ card: card.value.trim() })));
       return;
     }
     const peer = node("p", "Paired device");
@@ -359,14 +399,13 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       scope.append(wrapper);
       return control;
     });
-    const send = button("Review settings to send", () => void run(() => reviewOperation("previewSend", {
+    const send = reviewButton("Review settings to send", "previewSend", () => ({
       fields: fields.filter(input => input.checked).map(input => input.value),
-    })));
+    }));
     const [wrapper, transfer] = textField("Received encrypted transfer code", "", false, 132 * 1024);
     transfer.oninput = () => discardOnEdit("previewReceive");
-    const receive = button("Review received settings", () => void run(
-      () => reviewOperation("previewReceive", { transfer: transfer.value.trim() }, receive)));
-    const revoke = button("Review revocation", () => void run(() => reviewOperation("previewRevoke")));
+    const receive = reviewButton("Review received settings", "previewReceive", () => ({ transfer: transfer.value.trim() }));
+    const revoke = reviewButton("Review revocation", "previewRevoke");
     function appendVersions(items, label, action, kind) {
       if (!items?.length) return;
       const history = node("label", label);
@@ -377,9 +416,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       }
       versions.onchange = () => discardOnEdit(kind);
       history.append(versions);
-      const reviewVersion = button(action, () => void run(
-        () => reviewOperation(kind, { snapshot: versions.value }, reviewVersion)));
-      content.append(history, reviewVersion);
+      content.append(history, reviewButton(action, kind, () => ({ snapshot: versions.value })));
     }
     content.append(peer, paired, scope, send);
     appendVersions(state.settingHistory, "Local settings versions", "Preview settings version", "previewSettingHistory");
