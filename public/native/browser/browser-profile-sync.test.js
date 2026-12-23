@@ -632,6 +632,48 @@ it.each([
   expect(requests.some(r => r.kind === "cancel")).toBe(false);
 });
 
+it.each(["pair", "send"])("invalidates the %s approval when its source changes", async kind => {
+  const pairing = kind === "pair";
+  const { screen, requests } = await openSync(request => {
+    if (request.kind === "state") return pairing
+      ? { deviceFingerprint: "b".repeat(64), card: "own-card" }
+      : senderState();
+    if (request.kind === (pairing ? "previewPeer" : "previewSend")) return {
+      reviewId: request.card ?? request.fields.join(","), profileId: source,
+      peerFingerprint: fingerprint, peerProfileId: peer, preview: { kind },
+    };
+    if (request.kind === "approve") return { kind, transfer: "synthetic" };
+  });
+  const start = await screen.findByRole("button", { name: pairing ? "Review pairing" : "Review settings to send" });
+  const card = screen.queryByRole("textbox", { name: "Other device's public pairing code" });
+  const edit = value => fireEvent.input(card, { target: { value } });
+  if (pairing) edit("card-A");
+  else screen.getByRole("checkbox", { name: "Search engine" }).click();
+  start.click();
+  const name = pairing ? "Approve pairing" : "Approve and create transfer";
+  const old = await screen.findByRole("button", { name });
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  expect(old.disabled).toBe(false);
+  if (pairing) edit("card-B");
+  else {
+    screen.getByRole("checkbox", { name: "Search engine" }).click();
+    screen.getByRole("checkbox", { name: "Tab layout" }).click();
+  }
+  old.click();
+  expect(requests.some(r => r.kind === "approve")).toBe(false);
+  expect(old.isConnected).toBe(false);
+  expect(requests.filter(r => r.kind === "cancel")).toEqual([
+    { kind: "cancel", reviewId: pairing ? "card-A" : "searchEngine" },
+  ]);
+  start.click();
+  const fresh = await screen.findByRole("button", { name });
+  expect(fresh.disabled).toBe(true);
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  fresh.click();
+  await waitFor(() => expect(requests.filter(r => r.kind === "approve").map(r => r.reviewId))
+    .toEqual([pairing ? "card-B" : "verticalTabs"]));
+});
+
 it.each(["receiveBookmarks", "receive"])("invalidates a %s review when its transfer code is edited", async kind => {
   const bookmarks = kind === "receiveBookmarks";
   const { screen, requests } = await openSync(request => {
@@ -731,6 +773,9 @@ it("shows local settings versions and discards the previous review when switchin
   const versions = await screen.findByRole("combobox", { name: "Local settings versions" });
   screen.getByRole("button", { name: "Review received settings" }).click();
   const keep = await screen.findByRole("checkbox", { name: "Save the received settings as a local version" });
+  fireEvent.change(versions, { target: { value: "second" } });
+  expect(keep.isConnected).toBe(true);
+  fireEvent.change(versions, { target: { value: "first" } });
   expect(keep.checked).toBe(false);
   const preview = screen.getByRole("button", { name: "Preview settings version" });
   preview.click();

@@ -97,6 +97,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
+  function discardOnEdit(kind) {
+    if (review?.kind !== kind) return;
+    // Invalidate locally before awaiting the host. Keep the field editable during cancellation.
+    void discard().catch(() => {});
+  }
+
   async function run(task) {
     if (busy || !dialog.open) return;
     busy = content.inert = preview.inert = target.disabled = close.disabled = true;
@@ -151,8 +157,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       return;
     }
     if (bookmarkSend) preview.replaceChildren();
-    review = result;
     const { peerFingerprint, peerProfileId, preview: details, reviewId } = result;
+    const pending = { kind, reviewId };
+    review = pending;
     const peer = checkDevice(peerFingerprint, details.kind);
     let bookmarkSelection;
     const keepVersion = document.createElement("input");
@@ -168,7 +175,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       ? (details.kind === "receive" ? "Restore reviewed settings" : "Restore selected bookmarks")
       : hasChanges ? "Approve selected bookmark changes" : approvals[details.kind];
     const approve = button(actionTitle, () => {
-      if (!current() || review !== result || approve.disabled) return;
+      if (!current() || review !== pending || approve.disabled) return;
       void run(async () => {
         // The Host can consume the review before replying. Do not cancel it on close while approval is pending.
         review = null;
@@ -189,7 +196,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
               preview.replaceChildren();
               nextFocus = retryButton;
             } else {
-              review = result;
+              review = pending;
             }
           }
           throw cause;
@@ -332,6 +339,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     content.append(own, fingerprint, ownProfile, profileId, textField("Public pairing code", state.card, true)[0]);
     if (!state.peerFingerprint) {
       const [wrapper, card] = textField("Other device's public pairing code", "", false, 4096);
+      card.oninput = () => discardOnEdit("previewPeer");
       content.append(node("p", "Approve the pairing in both browser profiles."), wrapper,
         button("Review pairing", () => void run(() => reviewOperation("previewPeer", { card: card.value.trim() }))));
       return;
@@ -346,6 +354,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       const control = document.createElement("input");
       control.type = "checkbox";
       control.value = field;
+      control.onchange = () => discardOnEdit("previewSend");
       wrapper.prepend(control);
       scope.append(wrapper);
       return control;
@@ -354,12 +363,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       fields: fields.filter(input => input.checked).map(input => input.value),
     })));
     const [wrapper, transfer] = textField("Received encrypted transfer code", "", false, 132 * 1024);
-    transfer.oninput = () => {
-      const details = review?.preview;
-      if (details?.restoring || !["receive", "receiveBookmarks"].includes(details?.kind)) return;
-      // Invalidate locally before awaiting the host. Keep the field editable during cancellation.
-      void discard().catch(() => {});
-    };
+    transfer.oninput = () => discardOnEdit("previewReceive");
     const receive = button("Review received settings", () => void run(
       () => reviewOperation("previewReceive", { transfer: transfer.value.trim() }, receive)));
     const revoke = button("Review revocation", () => void run(() => reviewOperation("previewRevoke")));
@@ -371,7 +375,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       for (const { id, created, count } of items) {
         versions.add(new Option(`${new Date(created * 1000).toLocaleString()} · ${count} ${t("entries")}`, id));
       }
-      versions.onchange = () => void run(discard);
+      versions.onchange = () => discardOnEdit(kind);
       history.append(versions);
       const reviewVersion = button(action, () => void run(
         () => reviewOperation(kind, { snapshot: versions.value }, reviewVersion)));
