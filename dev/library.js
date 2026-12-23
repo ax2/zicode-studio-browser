@@ -16,7 +16,15 @@ export function memory() {
     if (kind === "state") return structuredClone({ profileId: "sandbox", session });
     if (kind === "save") {
       if (args.expectedRevision !== session.revision) throw Error("stale_session");
-      session = structuredClone({ revision: session.revision + 1, tabs: args.tabs, activeTab: args.activeTab, closedTabs: [] });
+      const live = new Set(args.tabs.map(tab => tab.id));
+      if (live.size !== args.tabs.length) throw Error("invalid_tab");
+      const closed = session.closedTabs.filter(({ tab }) => !live.has(tab.id));
+      session.tabs.forEach((tab, index) => {
+        if (!live.has(tab.id)) closed.push({ tab, index });
+      });
+      session = structuredClone({
+        revision: session.revision + 1, tabs: args.tabs, activeTab: args.activeTab, closedTabs: closed.slice(-50),
+      });
       return structuredClone(session);
     }
     if (kind === "bookmarks") {

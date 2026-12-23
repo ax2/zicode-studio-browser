@@ -4,6 +4,7 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     io::{self, BufRead},
     path::Path,
 };
@@ -23,7 +24,12 @@ struct Session {
     tabs: Vec<Value>,
     active_tab: Option<String>,
     #[serde(default)]
-    closed_tabs: Vec<Value>,
+    closed_tabs: Vec<ClosedTab>,
+}
+#[derive(Serialize, Deserialize, PartialEq, Debug)]
+struct ClosedTab {
+    tab: Value,
+    index: usize,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -116,7 +122,9 @@ impl Store {
                 if old.revision != expected_revision {
                     return Err("stale_session".into());
                 }
+                let live: HashSet<_> = tabs.iter().filter_map(|t| t["id"].as_str()).collect();
                 if tabs.len() > 256
+                    || live.len() != tabs.len()
                     || tabs.iter().any(|t| {
                         t["id"]
                             .as_str()
@@ -126,17 +134,25 @@ impl Store {
                                 && bookmarks::validate_url(t["url"].as_str().unwrap_or_default())
                                     .is_err()
                     })
-                    || active_tab
-                        .as_ref()
-                        .is_some_and(|id| !tabs.iter().any(|t| t["id"] == *id))
+                    || active_tab.as_deref().is_some_and(|id| !live.contains(id))
                 {
                     return Err("invalid_tab".into());
                 }
+                // Keep the desktop's 50 most recent closes, including their original positions.
+                let is_live = |tab: &Value| tab["id"].as_str().is_some_and(|id| live.contains(id));
+                let mut closed_tabs = old.closed_tabs;
+                closed_tabs.retain(|entry| !is_live(&entry.tab));
+                for (index, tab) in old.tabs.into_iter().enumerate() {
+                    if !is_live(&tab) {
+                        closed_tabs.push(ClosedTab { tab, index });
+                    }
+                }
+                closed_tabs.drain(..closed_tabs.len().saturating_sub(50));
                 let next = Session {
                     revision: old.revision + 1,
                     tabs,
                     active_tab,
-                    closed_tabs: vec![],
+                    closed_tabs,
                 };
                 tx.execute(
                     "INSERT OR REPLACE INTO dev_session VALUES(?1,?2)",
