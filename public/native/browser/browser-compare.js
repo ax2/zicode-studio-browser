@@ -24,7 +24,7 @@ export function comparisonSource(capture) {
   };
 }
 
-export function createBrowserCompare({ capture, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct, canStart = () => true }) {
+export function createBrowserCompare({ capture, selectionScope, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct, canStart = () => true }) {
   const panel = document.createElement("fieldset"); panel.className = "browser-compare"; panel.hidden = true;
   panel.id = `browser-compare-${randomId()}`;
   const legend = document.createElement("legend"); legend.textContent = t("Compare open tabs"); panel.append(legend);
@@ -82,7 +82,17 @@ export function createBrowserCompare({ capture, peers, readSource, prepare, setB
   if (direct) panel.append(direct.notice);
   panel.append(status, preview);
   const selectionOnlyTabs = new Set();
+  if (selectionScope?.checked) selectionOnlyTabs.add(capture.tab);
   let review, reviewed = null;
+  // Both views refer to the same capture. Peers keep their own scope across reads.
+  selectionScope?.addEventListener("change", () => {
+    if (selectionScope.checked === selectionOnlyTabs.has(capture.tab)) return;
+    if (selectionScope.checked) selectionOnlyTabs.add(capture.tab); else selectionOnlyTabs.delete(capture.tab);
+    if (review) {
+      review.refreshCurrentSource();
+      refreshReview();
+    }
+  });
   const selected = () => inputs.filter(({ input }) => input.checked);
   function update() {
     const count = selected().length;
@@ -104,6 +114,11 @@ export function createBrowserCompare({ capture, peers, readSource, prepare, setB
     update();
   }
   function refreshReview() {
+    const only = selectionOnlyTabs.has(capture.tab);
+    if (selectionScope && selectionScope.checked !== only) {
+      selectionScope.checked = only;
+      selectionScope.dispatchEvent(new Event("change"));
+    }
     reviewed = review.material();
     update();
   }

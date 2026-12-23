@@ -243,7 +243,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       translationSource: dock.verifyPage && browserTranslationSource(capture),
       notes: createNoteWriter && { capture, writer: createNoteWriter } });
   }
-  compare = comparison && createBrowserCompare({ ...comparison, capture, setBusy, opensChat,
+  compare = comparison && createBrowserCompare({ ...comparison, capture, selectionScope, setBusy, opensChat,
     isOpen, onPrepared: dismiss, direct: modelAssistant?.compare, canStart: () => !busy,
   });
   if (compare) actions.append(compare.button);

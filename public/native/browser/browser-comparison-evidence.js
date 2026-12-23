@@ -26,11 +26,10 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
   const hasSelection = Boolean(source.selection.trim());
   const hasExcerpt = hasSelection || Boolean(source.text.trim());
   let choice;
-  if (hasSelection || selectionOnlyTabs.has(source.tab)) {
+  if (hasSelection || source.selectionTruncated || selectionOnlyTabs.has(source.tab)) {
     const key = "Use only selected text";
     const label = document.createElement("label"); label.className = "ui-toolbar";
     choice = document.createElement("input"); choice.type = "checkbox";
-    choice.checked = selectionOnlyTabs.has(source.tab);
     choice.setAttribute("aria-label", t(key) + " · [" + position + "] " + title);
     label.append(choice, t(key));
     element.append(label);
@@ -41,7 +40,8 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
   const selectionLimit = document.createElement("p");
   element.append(missing, excerpt, bodyLimit, selectionLimit);
   function render() {
-    const only = choice?.checked;
+    const only = selectionOnlyTabs.has(source.tab);
+    if (choice) choice.checked = only;
     summary.textContent = "[" + position + "] " + title;
     if (only) summary.append(" · ", t("Selected text"));
     if (only ? source.selectionTruncated : source.truncated) appendPartialCapture(summary);
@@ -63,8 +63,8 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
     onChange();
   });
   render();
-  return { element, choice, evidence() {
-    if (choice?.checked) return hasSelection ? selectedEvidence(source) : null;
+  return { element, choice, render, evidence() {
+    if (selectionOnlyTabs.has(source.tab)) return hasSelection ? selectedEvidence(source) : null;
     return hasExcerpt ? source : null;
   } };
 }
@@ -74,6 +74,7 @@ export function showBrowserComparisonEvidence(container, sources, selectionOnlyT
   for (const { element } of previews) element.open = open;
   container.replaceChildren(...previews.map(preview => preview.element));
   return {
+    refreshCurrentSource: previews[0].render,
     material() {
       const materials = previews.map(preview => preview.evidence());
       return materials.every(Boolean) ? materials : null;

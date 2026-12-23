@@ -948,6 +948,101 @@ it("sends only the reviewed comparison to the configured browser model and keeps
   expect(readTabs()).toEqual(["source", "chosen", "source", "chosen"]);
 });
 
+it("keeps the current page selection in comparison drafts even with collapsed excerpts", async () => {
+  const handoff = vi.fn();
+  const { host, assistant } = await openControlledAssistant({
+    handoff, target: browserComparisonSession,
+    capturePage: source => source.tab === "chosen" ? { ...source, page: { ...source.page, text: "Peer body" } } : source,
+  });
+  getByRole(assistant, "checkbox", { name: "Use only selected text for AI and Chat drafts" }).click();
+  getByRole(host, "button", { name: "Compare open tabs" }).click();
+  const panel = within(getByRole(host, "group", { name: "Compare open tabs" }));
+  panel.getByRole("checkbox", { name: /^Chosen page/ }).click();
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  await waitFor(() => expect(draft.disabled).toBe(false));
+  expect(assistant.querySelector(".browser-compare-preview details").open).toBe(false);
+  draft.click();
+  await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+  const { prompt } = handoff.mock.calls[0][0];
+  const { sources } = JSON.parse(prompt.slice(prompt.indexOf("{\n")));
+  expect(sources[0]).toMatchObject({ citation: "[1]", selectionOnly: true, selection: capture.page.selection });
+  expect(sources[0]).not.toHaveProperty("text");
+  expect(prompt).not.toContain(capture.page.text);
+  expect(sources[1]).toMatchObject({ citation: "[2]", text: "Peer body" });
+});
+
+it("updates the primary selection in an existing comparison without rereading or changing peer choices", async () => {
+  const modelGateway = comparisonGateway();
+  const { host, panel, readTabs } = await openControlledComparison({
+    handoff: vi.fn(), target: browserComparisonSession, modelGateway,
+  });
+  const toggle = getByRole(host, "button", { name: "Compare open tabs" });
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  (await panel.findByRole("checkbox", { name: "Use only selected text · [2] Chosen page" })).click();
+  toggle.click();
+  const scope = getByRole(host, "checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  expect(scope.checked).toBe(false);
+  scope.click();
+  toggle.click();
+  expect(panel.getByRole("checkbox", { name: "Use only selected text · [1] Manual" }).checked).toBe(true);
+  expect(panel.getAllByRole("textbox", { name: "Comparison source text" }).map(input => input.value))
+    .toEqual([capture.page.selection, capture.page.selection]);
+  expect(readTabs()).toEqual(["source", "chosen"]);
+  panel.getByRole("button", { name: "Send reviewed tabs and compare" }).click();
+  await waitFor(() => expect(modelRequests(modelGateway)).toHaveLength(1));
+  const [[, { prompt }]] = modelRequests(modelGateway);
+  expect(prompt).not.toContain(capture.page.text);
+  const { sources } = JSON.parse(prompt.slice(prompt.indexOf("{\n")));
+  expect(sources.map(source => source.selectionOnly)).toEqual([true, true]);
+});
+
+it("blocks the primary selection when clipping leaves no readable text until the user opts into the page", async () => {
+  const handoff = vi.fn(), modelGateway = comparisonGateway();
+  const { host, panel } = await openControlledComparison({
+    handoff, target: browserComparisonSession, modelGateway,
+    capturePage: source => source.tab === capture.tab
+      ? { ...source, page: { ...source.page, selection: " ".repeat(4000) + "Outside the comparison limit" } }
+      : source,
+  });
+  const toggle = getByRole(host, "button", { name: "Compare open tabs" });
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  const send = panel.getByRole("button", { name: "Send reviewed tabs and compare" });
+  await waitFor(() => expect(send.disabled).toBe(false));
+  toggle.click();
+  const scope = getByRole(host, "checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  scope.click();
+  toggle.click();
+  expect(panel.getAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(1);
+  expect(draft.disabled).toBe(true);
+  expect(send.disabled).toBe(true);
+  panel.getByRole("checkbox", { name: "Use only selected text · [1] Manual" }).click();
+  expect(draft.disabled).toBe(false);
+  expect(send.disabled).toBe(false);
+  toggle.click();
+  expect(scope.checked).toBe(false);
+  expect(getByRole(host, "button", { name: "Send page and summarize" })).toBeTruthy();
+  expect(modelRequests(modelGateway)).toHaveLength(0);
+  expect(handoff).not.toHaveBeenCalled();
+});
+
+it("keeps the single-page scope after selecting only the current excerpt in comparison", async () => {
+  const handoff = vi.fn();
+  const { host, panel } = await openControlledComparison({
+    handoff, target: browserComparisonSession, modelGateway: comparisonGateway(),
+  });
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  (await panel.findByRole("checkbox", { name: "Use only selected text · [1] Manual" })).click();
+  getByRole(host, "button", { name: "Compare open tabs" }).click();
+  expect(getByRole(host, "checkbox", { name: "Use only selected text for AI and Chat drafts" }).checked).toBe(true);
+  expect(getByRole(host, "textbox", { name: "Selected text" }).value).toBe(capture.page.selection);
+  expect(getByRole(host, "button", { name: "Send selection and summarize" }).disabled).toBe(false);
+  getByRole(host, "button", { name: "Prepare summary draft" }).click();
+  await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+  expect(handoff.mock.calls[0][0].prompt).not.toContain(capture.page.text);
+});
+
 it.each([false, true])("uses the reviewed selection scope independently for each comparison source (shortened: %s)", async selectionTruncated => {
   const modelGateway = comparisonGateway();
   const handoff = vi.fn(), writes = new Map();
