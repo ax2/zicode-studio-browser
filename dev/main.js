@@ -5,7 +5,7 @@ import { setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
 import { memory, native } from "./library.js";
-import { sampleLinks, sampleText, offlineDrafts } from "./samples.js";
+import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 
 const persistent = import.meta.env.MODE === "native";
 const zh = new URLSearchParams(location.search).get("lang") !== "en";
@@ -24,7 +24,7 @@ function report(text) {
 }
 const panel = document.createElement("article");
 panel.className = "demo-page";
-function render(url) {
+function render(url, range) {
   if (!url) { panel.remove(); return; }
   const host = document.querySelector(".browser-viewport");
   const blank = url === "about:blank";
@@ -32,10 +32,11 @@ function render(url) {
   label.textContent = blank ? "STUDIO  /  BROWSER" : zh ? "本地示例" : "LOCAL PREVIEW";
   const heading = document.createElement("h1");
   heading.textContent = blank ? (zh ? "离线浏览器工作台" : "Offline browser workspace") : new URL(url).hostname;
-  const detail = document.createElement("p");
-  detail.textContent = blank
+  const text = sampleText(url, zh);
+  const detail = text ? selectableSample(text, range, zh) : document.createElement("p");
+  if (!text) detail.textContent = blank
     ? (zh ? "选择示例，体验读取网页、阅读模式和多标签比较。也可在地址栏输入测试网址。" : "Open a sample to read or compare tabs, or enter a test address.")
-    : sampleText(url, zh) ?? url;
+    : url;
   const links = document.createElement("div");
   for (const link of sampleLinks(zh)) {
     const button = document.createElement("button");

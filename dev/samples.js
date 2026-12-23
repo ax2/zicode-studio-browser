@@ -25,6 +25,45 @@ export function sampleText(url, zh) {
   }
 }
 
+export function selectableSample(text, range, zh) {
+  const section = document.createElement("section");
+  section.className = "demo-sample";
+  const field = document.createElement("textarea");
+  field.readOnly = true;
+  field.rows = 4;
+  field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
+  field.value = text;
+  field.setSelectionRange(range.start, range.end);
+  const controls = document.createElement("div");
+  const status = document.createElement("output");
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  function update() {
+    const length = range.end - range.start;
+    status.textContent = length
+      ? (zh ? `已选 ${length} 个字符，读取网页后可查看` : `${length} ${length === 1 ? "character" : "characters"} selected. Choose Read page to review.`)
+      : (zh ? "拖动或按住 Shift 加方向键选择文字" : "Drag or use Shift + arrow keys to select text.");
+    toggle.textContent = length ? (zh ? "清除选区" : "Clear selection") : (zh ? "选取首句" : "Select first sentence");
+  }
+  function remember() {
+    if (!section.isConnected || (range.start === field.selectionStart && range.end === field.selectionEnd)) return;
+    range.start = field.selectionStart;
+    range.end = field.selectionEnd;
+    update();
+  }
+  for (const type of ["select", "selectionchange", "keyup", "pointerup"]) field.addEventListener(type, remember);
+  toggle.onclick = () => {
+    const clear = range.start !== range.end;
+    field.focus();
+    field.setSelectionRange(0, clear ? 0 : text.indexOf(zh ? "。" : ".") + 1);
+    remember();
+  };
+  update();
+  controls.append(status, toggle);
+  section.append(field, controls);
+  return section;
+}
+
 export function offlineDrafts(zh) {
   // No workspace, Notes access, model gateway or Chat connection in either development mode.
   const target = { sessionId: "offline-preview" };

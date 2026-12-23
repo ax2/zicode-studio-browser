@@ -4,7 +4,7 @@ import { getLocale, setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
 import { memory } from "./library.js";
-import { offlineDrafts } from "./samples.js";
+import { offlineDrafts, sampleText, selectableSample } from "./samples.js";
 
 const dialog = HTMLDialogElement.prototype;
 const methods = ["showModal", "close"].map(key => [key, Object.getOwnPropertyDescriptor(dialog, key)]);
@@ -38,12 +38,18 @@ afterEach(async () => {
 
 async function start(zh) {
   setLocale(zh ? "zh-CN" : "en");
+  const sample = document.createElement("article");
+  document.body.append(sample);
+  render.mockImplementation((url, range) => {
+    const text = sampleText(url, zh);
+    sample.replaceChildren(...(text ? [selectableSample(text, range, zh)] : []));
+  });
   app = setupBrowserApp({ ...createHost(memory(), render, report, { zh }), ...offlineDrafts(zh) });
   const host = document.createElement("main");
   document.body.append(host);
   app.renderContent(host);
   await app.openSource(docs, () => true);
-  await waitFor(() => expect(render).toHaveBeenLastCalledWith(docs));
+  await waitFor(() => expect(render.mock.lastCall?.[0]).toBe(docs));
   return within(host);
 }
 
@@ -84,6 +90,56 @@ it("compares two local samples in the real sidebar, then clears the read-only dr
   expect(report).not.toHaveBeenCalled();
 });
 
+it("reviews selected excerpts from two samples without including either page body", async () => {
+  const page = await start(false);
+  const body = within(document.body);
+  const field = () => body.getByRole("textbox", { name: "Sample text" });
+  expect(field().readOnly).toBe(true);
+  const startAt = field().value.indexOf("12 guides");
+  field().setSelectionRange(startAt, startAt + 9);
+  field().dispatchEvent(new Event("select"));
+  await app.openSource(reading, () => true);
+  await waitFor(() => expect(field().value).toContain("18 guides"));
+  body.getByRole("button", { name: "Select first sentence" }).click();
+  const first = field().value.slice(0, field().value.indexOf(".") + 1);
+  expect(field().selectionEnd).toBe(first.length);
+  page.getByRole("button", { name: "Read page" }).click();
+  (await page.findByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" })).click();
+  page.getByRole("button", { name: "Compare open tabs" }).click();
+  const panel = within(page.getByRole("group", { name: "Compare open tabs" }));
+  panel.getByRole("checkbox", { name: /docs\.example/ }).click();
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  await waitFor(() => expect(panel.getByRole("button", { name: "Prepare comparison draft" }).disabled).toBe(false));
+  for (const details of document.querySelectorAll(".browser-compare-preview details")) details.open = true;
+  panel.getByRole("checkbox", { name: /Use only selected text · .*docs\.example/ }).click();
+  panel.getByRole("button", { name: "Prepare comparison draft" }).click();
+  const draft = await body.findByRole("textbox", { name: "Draft content" });
+  const { sources } = JSON.parse(draft.value.slice(draft.value.indexOf("{")));
+  expect(sources.map(row => row.selection)).toEqual([first, "12 guides"]);
+  for (const row of sources) {
+    expect(row.selectionOnly).toBe(true);
+    expect(row).not.toHaveProperty("text");
+  }
+  expect(draft.value).not.toContain("All examples run offline.");
+  expect(network).not.toHaveBeenCalled();
+});
+
+it("clears a selected sentence and ignores events from a detached sample", () => {
+  const range = { start: 0, end: 0 };
+  const element = selectableSample(sampleText(docs, true), range, true);
+  document.body.append(element);
+  const page = within(element);
+  const field = page.getByRole("textbox", { name: "示例正文" });
+  page.getByRole("button", { name: "选取首句" }).click();
+  expect(field.value.slice(range.start, range.end)).toBe("开发手册初稿收录了 12 篇指南，涵盖安装、配置与调试。");
+  page.getByRole("button", { name: "清除选区" }).click();
+  expect(range.start).toBe(range.end);
+  element.remove();
+  field.setSelectionRange(0, 4);
+  field.dispatchEvent(new Event("select"));
+  expect(range.start).toBe(range.end);
+});
+
 it("opens another local sample from reading mode and previews its Chinese summary request", async () => {
   const page = await start(true);
   const menu = document.querySelector(".browser-options");
@@ -93,7 +149,7 @@ it("opens another local sample from reading mode and previews its Chinese summar
   const reader = await within(document.body).findByRole("dialog", { name: "阅读模式" });
   expect(reader.textContent).toContain("12 篇指南");
   within(reader).getByRole("button", { name: "阅读清单" }).click();
-  await waitFor(() => expect(render).toHaveBeenLastCalledWith(reading));
+  await waitFor(() => expect(render.mock.lastCall?.[0]).toBe(reading));
   page.getByRole("button", { name: "读取网页" }).click();
   (await page.findByRole("button", { name: "准备总结草稿" })).click();
   const draft = await within(document.body).findByRole("textbox", { name: "草稿内容" });
