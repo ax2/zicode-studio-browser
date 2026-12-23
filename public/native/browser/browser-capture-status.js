@@ -10,3 +10,8 @@ export function appendPartialCapture(summary) {
 export function isFrameTextIncomplete(frame) {
   return frame.textTruncated || frame.selectionTruncated || frame.tablesTruncated;
 }
+
+export function matchesImageTextSource(capture, result) {
+  return Boolean(result?.text?.trim() && result.source?.url && capture.documentRevision &&
+    result.pageUrl === capture.page.url && result.documentRevision === capture.documentRevision);
+}

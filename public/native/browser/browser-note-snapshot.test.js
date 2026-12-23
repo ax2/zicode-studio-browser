@@ -192,6 +192,17 @@ it("adds frame sources, selection and tables only to an opted-in whole-page note
 });
 
 
+it("rejects stale OCR mixed into an otherwise valid whole-page note", async () => {
+  const { options, gateway, params } = setup();
+  const image = { source: { url: "https://example.org/image.png" }, text: "OCR result",
+    pageUrl: capture.page.url, documentRevision: capture.documentRevision, capturedAt: capture.capturedAt };
+  const imageText = [image, { ...image, documentRevision: "other-document" }];
+  await expect(createBrowserNoteWriter(options).save({ ...params, imageText }))
+    .rejects.toThrow(t("Page or destination changed. Read the page again."));
+  expect(gateway.create).not.toHaveBeenCalled();
+  expect(options.readCurrent).not.toHaveBeenCalled();
+});
+
 it("rejects an OCR-only note without text or with text from another reviewed document", async () => {
   const { options, gateway, params } = setup();
   const writer = createBrowserNoteWriter(options);
