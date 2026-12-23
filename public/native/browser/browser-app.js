@@ -96,7 +96,7 @@ export function setupBrowserApp(options = {}) {
     if (!status) return;
     const failure = crashedTabs.has(active) ? t("The page process stopped. Unsaved page input may be lost. Reload to reopen the address.")
       : navigationStates.get(active) === "failed" ? t("Page could not be loaded") : "";
-    const message = (statusMessage === restoreError ? "" : statusMessage) ||
+    const message = (statusMessage === restoreError ? "" : t(statusMessage)) ||
       blockedPermissionText(blockedPermissions.get(active));
     const text = [message, failure].filter(Boolean).join(" ");
     if (status.textContent !== text) status.textContent = text;
