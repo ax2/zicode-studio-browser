@@ -1,0 +1,21 @@
+{
+  "packages/studio-sdk/index.ts": "core/index.ts",
+  "packages/studio-sdk/package.json": "core/package.json",
+  "public/i18n-content-policy.js": "shared/public/i18n-content-policy.js",
+  "public/i18n-dom.js": "shared/public/i18n-dom.js",
+  "public/locales/zh-CN/shared.js": "shared/public/locales/zh-CN/shared.js",
+  "public/native/features/artifact-navigation.js": "shared/public/native/features/artifact-navigation.js",
+  "public/native/features/browser-source-navigation.js": "shared/public/native/features/browser-source-navigation.js",
+  "public/native/features/chat-draft-handoff.js": "shared/public/native/features/chat-draft-handoff.js",
+  "public/native/features/notes-navigation.js": "shared/public/native/features/notes-navigation.js",
+  "public/native/plugins/artifact-gateway.js": "shared/public/native/plugins/artifact-gateway.js",
+  "public/native/plugins/notes-gateway.js": "shared/public/native/plugins/notes-gateway.js",
+  "public/native/plugins/resource-save-policy.js": "shared/public/native/plugins/resource-save-policy.js",
+  "public/native/plugins/saved-output-gateway.js": "shared/public/native/plugins/saved-output-gateway.js",
+  "public/native/utils/random-id.js": "shared/public/native/utils/random-id.js",
+  "public/ui/copy.js": "shared/public/ui/copy.js",
+  "public/ui/inert-document.js": "shared/public/ui/inert-document.js",
+  "public/ui/localized-copy-label.js": "shared/public/ui/localized-copy-label.js",
+  "public/ui/markdown-literals.js": "shared/public/ui/markdown-literals.js",
+  "public/ui/markdown.js": "shared/public/ui/markdown.js"
+}
