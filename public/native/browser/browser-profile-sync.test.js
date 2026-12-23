@@ -263,6 +263,139 @@ it.each([true, false])("localizes all location choices in the Chinese review (re
   ]);
 });
 
+it.each([true, false])("discards the entire damaged bookmark preview and accepts a fresh review (restoring=%s)", async restoring => {
+  let count = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 2 }] };
+    if (kind === "cancel") throw Error("Browser sync worker stopped");
+    if (kind === "approve") return { kind: "receiveBookmarks" };
+    const damaged = ++count === 1;
+    return {
+      profileId, reviewId: "incoming-" + count, peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: { kind: "receiveBookmarks", restoring, tree: {
+        folders: [],
+        bookmarks: [bookmark("visible", "Visible bookmark", 0),
+          { ...bookmark("other", "Second bookmark", 1), folderId: damaged ? "missing" : null }],
+      } },
+    };
+  });
+  const start = await screen.findByRole("button", { name: restoring ? "Preview bookmark version" : "Review received settings" });
+  const input = screen.getByRole("textbox", { name: "Received encrypted transfer code" });
+  if (!restoring) fireEvent.input(input, { target: { value: "synthetic-transfer" } });
+  start.click();
+  const failure = restoring ? "This bookmark version is unavailable. Review another version." : "Browser sync preview is unavailable";
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe(failure));
+  expect(document.activeElement).toBe(start);
+  expect(screen.queryByRole("group", { name: "Select bookmarks and folders" })).toBeNull();
+  expect(screen.queryByRole("checkbox", { name: /I verified/ })).toBeNull();
+  expect(screen.queryByText("Visible bookmark")).toBeNull();
+  expect(requests.slice(-1)).toEqual([{ kind: "cancel", reviewId: "incoming-1" }]);
+  expect(requests.some(r => r.kind === "approve")).toBe(false);
+  if (!restoring) expect(input.value).toBe("synthetic-transfer");
+  start.click();
+  const approve = await screen.findByRole("button", { name: restoring ? "Restore selected bookmarks" : "Approve and add bookmarks" });
+  expect(approve.disabled).toBe(true);
+  screen.getByRole("checkbox", { name: /Second bookmark/ }).click();
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  approve.click();
+  await screen.findByText(restoring ? "Bookmark version restored" : "Browser bookmarks added");
+  expect(requests.filter(r => r.kind === "approve")).toEqual([expect.objectContaining({
+    reviewId: "incoming-2", bookmarkIds: ["other"],
+  })]);
+});
+
+it("keeps the sender's selection when a damaged preview omits the parent and cannot be approved", async () => {
+  const folder = { id: "folder", title: "Parent", parentId: null };
+  const child = { ...bookmark("child", "Chosen guide", 1), folderId: folder.id };
+  const tree = { folders: [folder], bookmarks: [child] };
+  let attempt = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "bookmarkCatalog") return { revision: 2, tree };
+    if (kind === "previewBookmarkSend") return {
+      ...senderPreview(profileId, [child]), reviewId: "sender-" + ++attempt,
+      preview: { kind: "sendBookmarks", tree: attempt === 1 ? { folders: [], bookmarks: [child] } : tree },
+    };
+    if (kind === "approve") return { kind: "send", transfer: "synthetic-code" };
+  });
+  (await screen.findByRole("button", { name: "Choose bookmarks to send" })).click();
+  const choice = await screen.findByRole("checkbox", { name: /Chosen guide/ });
+  choice.click();
+  const review = screen.getByRole("button", { name: "Review bookmarks to send" });
+  review.click();
+  await screen.findByText("Browser sync preview is unavailable");
+  expect(screen.queryByRole("button", { name: "Approve bookmark transfer" })).toBeNull();
+  expect(screen.getByRole("checkbox", { name: /Chosen guide/ })).toBe(choice);
+  expect(choice.checked).toBe(true);
+  expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "sender-1" });
+  review.click();
+  const approve = await screen.findByRole("button", { name: "Approve bookmark transfer" });
+  expect(screen.getByText("Parent")).toBeTruthy();
+  expect(approve.disabled).toBe(true);
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  approve.click();
+  await screen.findByRole("textbox", { name: "Encrypted transfer code" });
+  expect(requests.filter(r => r.kind === "approve").map(r => r.reviewId)).toEqual(["sender-2"]);
+});
+
+it.each([
+  ["a live transfer for a saved version", "Preview bookmark version", "receiveBookmarks", false],
+  ["settings for a bookmark version", "Preview bookmark version", "receive", true],
+  ["a saved version for a transfer code", "Review received settings", "receiveBookmarks", true],
+  ["a revocation for a transfer code", "Review received settings", "revoke", false],
+])("does not mix up review types when the reply contains %s", async (_, action, kind, restoring) => {
+  const { screen, requests } = await openSync(request => {
+    if (request.kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 1 }] };
+    if (request.kind === "cancel") return;
+    return {
+      profileId: source, reviewId: "wrong-kind", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: { kind, restoring, tree: { folders: [], bookmarks: [bookmark("a", "Item", 0)] } },
+    };
+  });
+  const start = await screen.findByRole("button", { name: action });
+  start.click();
+  await screen.findByText("Browser sync preview is unavailable");
+  expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "wrong-kind" });
+  expect(screen.queryByRole("checkbox", { name: /fingerprint/ })).toBeNull();
+  expect(document.activeElement).toBe(start);
+});
+
+it.each([["missing device fingerprint", ""], ["blank device fingerprint", "   "]])("rejects a review with a %s", async (_, peerFingerprint) => {
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "previewRevoke") return {
+      profileId, reviewId: "unverified", peerProfileId: peer, peerFingerprint, preview: { kind: "revoke" },
+    };
+  });
+  (await screen.findByRole("button", { name: "Review revocation" })).click();
+  await screen.findByText("Browser sync preview is unavailable");
+  expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "unverified" });
+  expect(screen.queryByRole("button", { name: "Revoke pairing" })).toBeNull();
+});
+
+it.each([{ kind: "revoke" }, { kind: "send", transfer: "other-code" }, null])("ignores a missing or mismatched bookmark receipt (%j)", async receipt => {
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "previewReceive") return {
+      profileId, reviewId: "expected", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: { kind: "receiveBookmarks", tree: { folders: [], bookmarks: [bookmark("one", "Chosen", 0)] } },
+    };
+    if (kind === "approve") return receipt;
+  });
+  const start = await screen.findByRole("button", { name: "Review received settings" });
+  start.click();
+  const approve = await screen.findByRole("button", { name: "Approve and add bookmarks" });
+  screen.getByRole("checkbox", { name: /Chosen/ }).click();
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  approve.click();
+  await screen.findByText("Could not confirm the sync result. Check the current profile before trying again.");
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.queryByRole("textbox", { name: "Encrypted transfer code" })).toBeNull();
+  expect(approve.isConnected).toBe(false);
+  expect(document.activeElement).toBe(start);
+  expect(requests.filter(r => r.kind === "approve")).toHaveLength(1);
+});
+
 it("binds the normal settings entry to B, previews only selected values, and requires the fingerprint confirmation", async () => {
   const { screen, requests } = await openSync(({ kind, profileId }) => {
     if (kind === "state") return { deviceFingerprint: "b".repeat(64), card: "public-code", peerFingerprint: fingerprint };

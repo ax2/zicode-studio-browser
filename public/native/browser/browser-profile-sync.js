@@ -13,6 +13,21 @@ const approvals = {
   revoke: "Revoke pairing",
 };
 
+function matchesPreview(request, details) {
+  if (!details) return false;
+  if (request === "previewBookmarkHistory") return details.kind === "receiveBookmarks" && details.restoring === true;
+  if (request === "previewSettingHistory") return details.kind === "receive" && details.restoring === true;
+  if (details.restoring) return false;
+  switch (request) {
+    case "previewPeer": return details.kind === "pair";
+    case "previewRevoke": return details.kind === "revoke";
+    case "previewSend": return details.kind === "send";
+    case "previewBookmarkSend": return details.kind === "sendBookmarks";
+    case "previewReceive": return details.kind === "receive" || details.kind === "receiveBookmarks";
+    default: return false;
+  }
+}
+
 function node(tag, text) {
   const element = document.createElement(tag);
   if (text) element.textContent = t(text);
@@ -177,16 +192,35 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       }
       throw cause;
     }
+    if (!result?.reviewId) throw new Error("Browser sync preview is unavailable");
     if (!current() || result.profileId !== expectedProfile) {
       await request({ kind: "cancel", reviewId: result.reviewId });
       return;
     }
-    if (bookmarkSend) preview.replaceChildren();
     const { peerFingerprint, peerProfileId, preview: details, reviewId } = result;
+    // Build the entire tree before exposing a confirmation or replacing the sender's choices.
+    const receivingBookmarks = details?.kind === "receiveBookmarks";
+    let bookmarkTree;
+    try {
+      if (!matchesPreview(kind, details) || typeof peerFingerprint !== "string" || !peerFingerprint.trim()) {
+        throw new Error("Browser sync preview is unavailable");
+      }
+      if (receivingBookmarks || bookmarkSend) {
+        bookmarkTree = createBookmarkSyncTree(details.tree, receivingBookmarks ? {
+          selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions,
+          linkChanges: details.linkChanges, onSelection: () => updateApproval(),
+        } : {});
+      }
+    } catch (cause) {
+      nextFocus = retryButton;
+      try { await request({ kind: "cancel", reviewId }); } catch { /* Keep the original preview error. */ }
+      throw cause;
+    }
+    if (bookmarkSend) preview.replaceChildren();
     const pending = { kind, reviewId };
     review = pending;
     const peer = checkDevice(peerFingerprint, details.kind);
-    let bookmarkSelection;
+    const bookmarkSelection = receivingBookmarks ? bookmarkTree : undefined;
     const keepVersion = document.createElement("input");
     keepVersion.type = "checkbox";
     const information = node("p", "Other device's browser profile");
@@ -209,6 +243,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         }, current, retryButton);
         if (!current()) return;
         preview.replaceChildren();
+        const expectedKind = bookmarkSend ? "send" : details.kind;
+        if (approved?.kind !== expectedKind ||
+            (expectedKind === "send" && (typeof approved.transfer !== "string" || !approved.transfer.trim()))) {
+          nextFocus = retryButton;
+          throw new Error("Could not confirm the sync result. Check the current profile before trying again.");
+        }
         if (approved.kind === "send") {
           preview.append(textField("Encrypted transfer code", approved.transfer, true)[0]);
         } else if (approved.kind === "receive") {
@@ -238,11 +278,8 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         preview.append(keep, node("small", "Keep the last 10 settings versions until this pairing is revoked."));
       }
     }
-    if (details.kind === "sendBookmarks") preview.append(createBookmarkSyncTree(details.tree).element);
-    if (details.kind === "receiveBookmarks") {
-      bookmarkSelection = createBookmarkSyncTree(details.tree, {
-        selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions, linkChanges: details.linkChanges, onSelection: updateApproval,
-      });
+    if (bookmarkSend) preview.append(bookmarkTree.element);
+    if (receivingBookmarks) {
       preview.append(node("p", details.restoring
         ? "Select entries to restore and review any changes to your current bookmarks."
         : hasChanges

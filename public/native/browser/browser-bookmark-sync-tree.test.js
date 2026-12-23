@@ -1,0 +1,90 @@
+import { expect, it } from "vitest";
+import { fireEvent, within } from "@testing-library/dom";
+import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
+
+const folder = (id, parentId = null) => ({ id, title: "Folder " + id, parentId });
+const link = (id, folderId = null) => ({ id, title: "Guide " + id, url: "https://docs.example/", folderId });
+const tree = { folders: [folder("books")], bookmarks: [link("guide", "books"), link("second")] };
+
+it.each([
+  ["duplicate IDs across links", { folders: [], bookmarks: [link("same"), link("same")] }],
+  ["a shared ID for a link and a folder", { folders: [folder("same")], bookmarks: [link("same")] }],
+  ["a missing parent", { folders: [folder("guide", "gone")], bookmarks: [link("second")] }],
+  ["a disconnected cycle", { folders: [folder("a", "b"), folder("b", "a")], bookmarks: [link("second")] }],
+  ["a link used as a parent", { folders: [], bookmarks: [link("first"), link("child", "first")] }],
+  ["a missing folder", { folders: [], bookmarks: [link("child", "gone"), link("second")] }],
+  ["a broken sort position", { folders: [], bookmarks: [{ ...link("first"), position: -1 }, link("second")] }],
+  ["a position outside the native range", { folders: [{ ...folder("large"), position: 2 ** 32 }], bookmarks: [] }],
+  ["a nameless folder", { folders: [{ ...folder("empty"), title: " " }], bookmarks: [] }],
+  ["an unidentified bookmark", { folders: [], bookmarks: [link("")] }],
+])("rejects %s instead of presenting only part of a bookmark tree", (_, snapshot) => {
+  expect(() => createBookmarkSyncTree(snapshot, { selectable: true })).toThrow("Browser sync preview is unavailable");
+  expect(() => createBookmarkSyncTree(snapshot)).toThrow("Browser sync preview is unavailable");
+});
+
+it.each([
+  ["unknown change", { kind: "reorder" }],
+  ["missing conflict value", { kind: "update", titleConflict: true, previousTitle: "Earlier" }],
+  ["missing previous URL", { kind: "update", urlConflict: true, url: "https://docs.example/" }],
+  ["incomplete location", { kind: "update", destination: { previous: [] } }],
+  ["incomplete path segment", { kind: "update", destination: { previous: [], incoming: [null] } }],
+  ["link marked as a folder rename", { kind: "folderTitle", title: "Guide", previousTitle: "Old" }],
+])("does not present an unreviewable change (%s)", (_, change) => {
+  expect(() => createBookmarkSyncTree(tree, {
+    selectable: true, linkChanges: { guide: change },
+  })).toThrow("Browser sync preview is unavailable");
+});
+
+it("requires a visible item for every reviewed change, including folder renames", () => {
+  for (const linkChanges of [
+    { absent: { kind: "restore" } },
+    { books: { kind: "folderTitle", title: "Renamed" } },
+    { books: { kind: "folderTitle", title: "Renamed", previousTitle: "Original", destination: { previous: [], incoming: ["other"] } } },
+    { books: { kind: "update", destination: { previous: [], incoming: ["other"] } } },
+  ]) {
+    expect(() => createBookmarkSyncTree(tree, { selectable: true, restoring: true, linkChanges }))
+      .toThrow("This bookmark version is unavailable. Review another version.");
+  }
+});
+
+it.each([
+  [null], [{ reason: "existingParent" }], [{ id: "missing", reason: "incompatibleFolder" }],
+])("does not ignore an unidentifiable exclusion (%j)", exclusion => {
+  expect(() => createBookmarkSyncTree(tree, { selectable: true, selectionExclusions: [exclusion] }))
+    .toThrow("Browser sync preview is unavailable");
+});
+
+it("keeps equal URLs distinct and sorts each folder independently without renumbering the reviewed data", () => {
+  const snapshot = {
+    folders: [
+      { ...folder("empty", "library"), position: 1 },
+      folder("library"),
+    ],
+    bookmarks: [
+      { ...link("last", "library"), position: 200 },
+      { ...link("root"), position: 2 },
+      { ...link("first", "library"), position: 0 },
+    ],
+  };
+  const before = structuredClone(snapshot);
+  const review = createBookmarkSyncTree(snapshot, {
+    selectable: true,
+    selectionExclusions: [{ id: "library", reason: "existingParent" }],
+    linkChanges: { first: { kind: "update", destination: { previous: [], incoming: ["Folder library"] } } },
+  });
+  const screen = within(review.element);
+  const rows = screen.getAllByRole("checkbox");
+  expect(rows.map(row => row.parentNode.querySelector("span").lastChild.textContent)).toEqual([
+    "Folder library", "Guide first", "Folder empty", "Guide last", "Guide root",
+  ]);
+  expect(rows[0].disabled).toBe(true);
+  rows[3].click();
+  rows[1].click();
+  expect(review.approval()).toBeNull();
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "incoming" } });
+  expect(review.approval()).toEqual({
+    bookmarkIds: ["first", "last"], reviewedChanges: ["first"],
+    conflictChoices: { first: { destination: "incoming" } },
+  });
+  expect(snapshot).toEqual(before);
+});
