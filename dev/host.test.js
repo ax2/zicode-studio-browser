@@ -13,15 +13,39 @@ it("keeps the simulated page and its forward history local to each tab", async (
     await control({ kind: "present", tab });
     await control({ kind: "navigate", tab, url: "https://studio.example/" });
     await control({ kind: "create", tabId: "b", url: "https://docs.example/" });
-    expect(render).toHaveBeenLastCalledWith("https://studio.example/");
+    expect(render.mock.lastCall[0]).toBe("https://studio.example/");
     await control({ kind: "action", tab, action: "back" });
-    expect(render).toHaveBeenLastCalledWith("about:blank");
+    expect(render.mock.lastCall[0]).toBe("about:blank");
     await control({ kind: "action", tab, action: "forward" });
-    expect(render).toHaveBeenLastCalledWith("https://studio.example/");
+    expect(render.mock.lastCall[0]).toBe("https://studio.example/");
     await expect(control({ kind: "navigate", tab, url: "file:///secret" })).rejects.toThrow();
     await expect(invoke("browser_window_command")).rejects.toThrow("Desktop only");
     expect(network).not.toHaveBeenCalled();
   } finally { network.mockRestore(); }
+});
+
+it("keeps sample selections per tab, never copies shell text and forgets the range on reload", async () => {
+  const store = memory(), render = vi.fn();
+  const { invoke } = createHost(store, render, vi.fn(), { zh: false });
+  const control = request => invoke("browser_control", { request });
+  const url = "https://reading.example/";
+  const read = async tab => (await invoke("browser_capture_page", { tab, expectedUrl: url })).page;
+  for (const tabId of ["a", "b"]) await control({ kind: "create", tabId, url });
+  await control({ kind: "present", tab: "a" });
+  const range = render.mock.lastCall[1];
+  const text = (await read("a")).text;
+  const start = text.indexOf("18 guides");
+  Object.assign(range, { start, end: start + 9, text: "Unrelated shell text" });
+  await control({ kind: "present", tab: "b" });
+  expect((await read("a")).selection).toBe("18 guides");
+  expect((await read("b")).selection).toBe("");
+  expect(JSON.stringify(await store({ kind: "state" }))).not.toContain("18 guides");
+  await control({ kind: "present", tab: "a" });
+  expect(render.mock.lastCall[1]).toBe(range);
+  await control({ kind: "action", action: "reload", tab: "a" });
+  range.start = 0;
+  expect((await read("a")).selection).toBe("");
+  expect(render.mock.lastCall[1]).not.toBe(range);
 });
 
 it("reads only local samples and binds each capture to its own navigation", async () => {

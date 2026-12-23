@@ -5,7 +5,10 @@ export function createHost(library, render, report, { zh = true } = {}) {
   const pages = new Map();
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
   let active, emit = () => {}, sequence = 0;
-  const show = () => render(pages.get(active)?.url);
+  function show() {
+    const page = pages.get(active);
+    render(page?.url, page?.range);
+  }
   const unsupported = () => {
     report("此操作需要桌面端 · Desktop only");
     throw Error("Desktop only");
@@ -23,6 +26,7 @@ export function createHost(library, render, report, { zh = true } = {}) {
       page.urls.splice(++page.index, Infinity, url);
     }
     page.url = page.urls[page.index];
+    page.range = { start: 0, end: 0 };
     const title = page.url === "about:blank" ? "Studio" : new URL(page.url).hostname;
     const send = (kind, data = {}) => emit({ payload: { kind, tab, ...data } });
     send("navigationStarted");
@@ -40,10 +44,13 @@ export function createHost(library, render, report, { zh = true } = {}) {
     const text = sampleText(page.url, zh);
     if (!text) throw Error(zh ? "请先打开本地示例页。" : "Open a local sample page first.");
     const links = sampleLinks(zh);
+    // Store offsets per navigation. Only the fixed sample supplies the selected text.
+    const { start, end } = page.range;
+    const selection = text.slice(start, end);
     const content = article ? { blocks: [
       { kind: "paragraph", text },
       ...links.map(({ label, url }) => ({ kind: "bullet", text: label, links: [{ start: 0, end: label.length, url }] })),
-    ] } : { text, selection: "", links };
+    ] } : { text, selection, links };
     return {
       tab, documentRevision: page.documentRevision, capturedAt: new Date().toISOString(),
       page: { title: new URL(page.url).hostname, url: page.url, truncated: false, ...content },
