@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => ({
   plugins: mode === "native" ? [nativeBridge()] : [],
   server: {
     host: "127.0.0.1",
+    port: mode === "native" ? 5185 : 5195, strictPort: true,
     cors: false,
     fs: { deny: [".env", ".env.*", "*.{crt,pem}", "**/.git/**", "**/.cache/**", "**/*.sqlite3*"] },
   },

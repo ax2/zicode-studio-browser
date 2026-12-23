@@ -4,3 +4,24 @@ target/
 .cache/
 .env*
 *.local
+
+# Restored from the locked Studio SDK. Only these paths are generated.
+/packages/studio-sdk/index.ts
+/packages/studio-sdk/package.json
+/public/i18n-content-policy.js
+/public/i18n-dom.js
+/public/locales/zh-CN/shared.js
+/public/native/features/artifact-navigation.js
+/public/native/features/browser-source-navigation.js
+/public/native/features/chat-draft-handoff.js
+/public/native/features/notes-navigation.js
+/public/native/plugins/artifact-gateway.js
+/public/native/plugins/notes-gateway.js
+/public/native/plugins/resource-save-policy.js
+/public/native/plugins/saved-output-gateway.js
+/public/native/utils/random-id.js
+/public/ui/copy.js
+/public/ui/inert-document.js
+/public/ui/localized-copy-label.js
+/public/ui/markdown-literals.js
+/public/ui/markdown.js

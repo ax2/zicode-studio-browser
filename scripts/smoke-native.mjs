@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,10 +8,13 @@ import { createServer } from "vite";
 const directory = mkdtempSync(join(tmpdir(), "studio-browser-"));
 process.env.STUDIO_BROWSER_DEV_DIR = directory;
 async function session(check) {
-  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { port: 0 } });
+  const server = await createServer({ mode: "native", optimizeDeps: { noDiscovery: true, include: [] }, server: { hmr: false } });
   try {
-    await server.listen();
-    const origin = server.resolvedUrls.local[0].replace(/\/$/, "");
+    // Reserve a loopback socket without competing with interactive dev sessions.
+    const listening = once(server.httpServer, "listening");
+    server.httpServer.listen(0, "127.0.0.1");
+    await listening;
+    const origin = "http://127.0.0.1:" + server.httpServer.address().port;
     await check(async (request, from = origin) => {
       const response = await fetch(origin + "/__studio/browser", {
         method: "POST", headers: { origin: from, "content-type": "application/json" },
