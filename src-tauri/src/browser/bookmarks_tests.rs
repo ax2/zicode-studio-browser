@@ -55,6 +55,58 @@ fn nested_folders_edits_and_moves_survive_reopen_without_crossing_owners() {
     );
 }
 #[test]
+fn stale_restore_preserves_cross_folder_move_and_sibling_order_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let source = folder("原目录", None);
+    let target = folder("目标", None);
+    let mut empty = folder("空目录", Some(target.id.clone()));
+    let mut moved = bookmark(Some(source.id.clone()));
+    moved.title = "跨文件夹的中文书签".repeat(12);
+    let mut sibling = bookmark(Some(target.id.clone()));
+    sibling.shortcut = true;
+    let saved = store
+        .bookmarks(
+            "a",
+            save(
+                0,
+                vec![source.clone(), target.clone(), empty.clone()],
+                vec![sibling.clone(), moved.clone()],
+            ),
+        )
+        .unwrap();
+    moved.folder_id = Some(target.id.clone());
+    moved.position = Some(0);
+    empty.position = Some(1);
+    sibling.position = Some(2);
+    let current = store
+        .bookmarks(
+            "a",
+            save(
+                saved.revision,
+                vec![source, target, empty],
+                vec![sibling, moved],
+            ),
+        )
+        .unwrap();
+    drop(store);
+
+    let mut reopened = Store::open(root.path()).unwrap();
+    let stale = save(saved.revision, saved.folders, saved.bookmarks);
+    assert_eq!(
+        reopened.bookmarks("a", stale).unwrap_err(),
+        "Bookmarks changed; reload before saving"
+    );
+    let retained = reopened.bookmarks("a", Request::List).unwrap();
+    assert_eq!(retained, current);
+    let empty = &retained.folders[2];
+    let sibling = &retained.bookmarks[0];
+    let moved = &retained.bookmarks[1];
+    assert_eq!(moved.folder_id, empty.parent_id);
+    assert!(moved.position.is_some() && moved.position < empty.position);
+    assert!(empty.position < sibling.position);
+}
+#[test]
 fn conflict_and_invalid_mutations_leave_saved_library_unchanged() {
     let root = root();
     let mut a = Store::open(&root).unwrap();

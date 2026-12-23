@@ -130,7 +130,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     throw new Error("Bookmarks changed. Open the bookmark chooser again.", { cause });
   }
 
-  async function reviewOperation(kind, args, bookmarkChooser) {
+  async function reviewOperation(kind, args, retryButton) {
     // Keep the sender choices visible until the Host returns a valid preview.
     const bookmarkSend = kind === "previewBookmarkSend";
     if (!bookmarkSend) await discard();
@@ -142,7 +142,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       result = await call(kind, args);
     } catch (cause) {
       if (bookmarkSend && current() && (cause?.message ?? cause) === staleReviewMessage) {
-        requireFreshBookmarkSelection(bookmarkChooser, cause);
+        requireFreshBookmarkSelection(retryButton, cause);
       }
       throw cause;
     }
@@ -182,9 +182,15 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         } catch (cause) {
           if (current()) {
             if (bookmarkSend && (cause?.message ?? cause) === staleReviewMessage) {
-              requireFreshBookmarkSelection(bookmarkChooser, cause);
+              requireFreshBookmarkSelection(retryButton, cause);
             }
-            review = result;
+            // A failed reply can leave the outcome unknown. Never replay a bookmark write.
+            if (details.kind === "receiveBookmarks") {
+              preview.replaceChildren();
+              nextFocus = retryButton;
+            } else {
+              review = result;
+            }
           }
           throw cause;
         }
@@ -349,7 +355,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     })));
     const [wrapper, transfer] = textField("Received encrypted transfer code", "", false, 132 * 1024);
     const receive = button("Review received settings", () => void run(
-      () => reviewOperation("previewReceive", { transfer: transfer.value.trim() })));
+      () => reviewOperation("previewReceive", { transfer: transfer.value.trim() }, receive)));
     const revoke = button("Review revocation", () => void run(() => reviewOperation("previewRevoke")));
     function appendVersions(items, label, action, kind) {
       if (!items?.length) return;
@@ -361,8 +367,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       }
       versions.onchange = () => void run(discard);
       history.append(versions);
-      content.append(history, button(action, () => void run(
-        () => reviewOperation(kind, { snapshot: versions.value }))));
+      const reviewVersion = button(action, () => void run(
+        () => reviewOperation(kind, { snapshot: versions.value }, reviewVersion)));
+      content.append(history, reviewVersion);
     }
     content.append(peer, paired, scope, send);
     appendVersions(state.settingHistory, "Local settings versions", "Preview settings version", "previewSettingHistory");
