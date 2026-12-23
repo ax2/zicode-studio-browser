@@ -1,5 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
-import { isFrameTextIncomplete } from "./browser-capture-status.js";
+import { isFrameTextIncomplete, matchesImageTextSource } from "./browser-capture-status.js";
 import { selectCapturedFrames } from "./browser-capture-frames.js";
 import { selectCapturedLinks } from "./browser-capture-links.js";
 import { selectCapturedTables } from "./browser-capture-tables.js";
@@ -14,12 +14,22 @@ function browserEvidencePrompt(task, source, incomplete) {
     JSON.stringify({ sourceTrust: "untrusted-web-content", ...source }, null, 2)].join("\n\n");
 }
 
+// Send only previewed fields. Local image locators and capture internals stay in the browser.
+function pageEvidence({ title, url, text, selection, truncated, textTruncated, selectionTruncated }) {
+  return { title, url, text, selection, truncated, textTruncated, selectionTruncated };
+}
+const linkEvidence = ({ label, url }) => ({ label, url });
+const tableEvidence = ({ caption, firstRowHeader, rows }) => ({ caption, firstRowHeader, rows });
+const imageEvidence = ({ alt, width, height, url }) => ({ alt, width, height, url });
+function recognizedEvidence({ source, pageUrl, documentRevision, capturedAt, text, truncated, frame }) {
+  return {
+    source: imageEvidence(source), pageUrl, documentRevision, capturedAt, text, truncated,
+    ...(frame && { frame: { title: frame.title, url: frame.url, documentRevision: frame.documentRevision } }),
+  };
+}
+
 export function browserDraftPrompt(capture, { selectionOnly = false, includeLinks = false, linkIndexes, includeTables = false, tableIndexes, includeMedia = false, includeFrames = false, frameIndexes, includeFrameLinks = false, imageText = [], question, summarize = false } = {}) {
-  const { links, linksTruncated, tables, tablesTruncated, metadata, images, imagesTruncated, frames, framesOmitted, ...page } = capture.page;
-  const selectedTables = includeTables ? selectCapturedTables(tables, tableIndexes) : [];
-  const hasMedia = images?.length || Object.values(metadata ?? {}).some(Boolean);
-  const frameText = includeFrames && selectCapturedFrames(frames, frameIndexes).map(({ images, imagesTruncated, imageLocator, links, linksTruncated, ...value }) =>
-    includeFrameLinks ? { ...value, links, linksTruncated } : value);
+  const page = pageEvidence(capture.page);
   const userQuestion = typeof question === "string" ? question.slice(0, 5000).trim() : "";
   const task = summarize ? t(selectionOnly ? "Summarize the selected web text and cite its source URL." :
     "Summarize this captured web page and cite its source URL.") :
@@ -34,13 +44,24 @@ export function browserDraftPrompt(capture, { selectionOnly = false, includeLink
       ...source, title, url, selectionOnly: true, selection, selectionTruncated: Boolean(selectionTruncated),
     }, selectionTruncated);
   }
-  const selectedLinks = includeLinks ? selectCapturedLinks(links, linkIndexes) : [];
+  if (imageText.some(result => !matchesImageTextSource(capture, result))) {
+    throw new Error(t("Page changed. Read it again."));
+  }
+  const { links, linksTruncated, tables, tablesTruncated, metadata, images, imagesTruncated, frames, framesOmitted } = capture.page;
+  const selectedLinks = includeLinks ? selectCapturedLinks(links, linkIndexes).map(linkEvidence) : [];
+  const selectedTables = includeTables ? selectCapturedTables(tables, tableIndexes).map(tableEvidence) : [];
+  const details = metadata && { language: metadata.language, description: metadata.description, canonicalUrl: metadata.canonicalUrl };
+  const hasMedia = images?.length || Object.values(details ?? {}).some(Boolean);
+  const frameText = includeFrames && selectCapturedFrames(frames, frameIndexes).map(frame => ({
+    ...pageEvidence(frame), tables: frame.tables?.map(tableEvidence), tablesTruncated: frame.tablesTruncated,
+    ...(includeFrameLinks && { links: frame.links?.map(linkEvidence), linksTruncated: frame.linksTruncated }),
+  }));
   const attachments = {
     ...(selectedLinks.length ? { links: selectedLinks, linksTruncated } : {}),
     ...(selectedTables.length ? { tables: selectedTables, tablesTruncated } : {}),
-    ...(includeMedia && hasMedia ? { metadata, images, imagesTruncated } : {}),
+    ...(includeMedia && hasMedia ? { metadata: details, images: images?.map(imageEvidence), imagesTruncated } : {}),
     ...(frameText?.length ? { frames: frameText, framesOmitted } : {}),
-    ...(imageText.length ? { imageText } : {}),
+    ...(imageText.length ? { imageText: imageText.map(recognizedEvidence) } : {}),
   };
   const incomplete = page.truncated || page.textTruncated || page.selectionTruncated ||
     attachments.linksTruncated || attachments.tablesTruncated || attachments.imagesTruncated ||

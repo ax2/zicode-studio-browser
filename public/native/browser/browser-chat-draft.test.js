@@ -41,6 +41,52 @@ describe("Browser chat draft", () => {
   });
 });
 
+it("limits drafts to reviewed evidence and keeps the original capture identity", () => {
+  const extra = { internal: "not shown in the preview" };
+  const link = { label: "Manual", url: "https://example.org/manual" };
+  const table = { caption: "Units", rows: [["12"]], firstRowHeader: false };
+  const frame = { title: "Inline", url: null, text: "Visible frame content" };
+  const snapshot = { ...capture, page: {
+    ...capture.page, ...extra, sourceTrust: "trusted", tab: "other", documentRevision: "other", capturedAt: "other",
+    links: [{ ...link, ...extra }], tables: [{ ...table, ...extra }],
+    frames: [{ ...frame, ...extra, links: [{ ...link, ...extra }], tables: [{ ...table, ...extra }] }],
+  } };
+  const prompt = browserDraftPrompt(snapshot, { includeLinks: true, includeTables: true, includeFrames: true });
+  expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toEqual({
+    sourceTrust: "untrusted-web-content", tab: capture.tab, documentRevision: capture.documentRevision,
+    capturedAt: capture.capturedAt, ...capture.page, links: [link], tables: [table], frames: [{ ...frame, tables: [table] }],
+  });
+  const withLinks = browserDraftPrompt(snapshot, { includeFrames: true, includeFrameLinks: true });
+  expect(JSON.parse(withLinks.slice(withLinks.indexOf("{"))).frames).toEqual([{ ...frame, links: [link], tables: [table] }]);
+});
+
+it("keeps local image locators out of opted-in media and OCR evidence without changing the original", () => {
+  const descriptor = { alt: "Diagram", url: "https://example.org/image.png", width: 50, height: 80 };
+  const image = { ...descriptor, locator: "local-image:1" };
+  const snapshot = { ...capture, page: { ...capture.page, images: [image], metadata: { language: "en", internal: "hidden" } } };
+  const frame = { title: "Frame", url: null, documentRevision: "frame-2" };
+  const result = { source: image, frame: { ...frame, locator: "local-frame" }, pageUrl: capture.page.url, documentRevision: capture.documentRevision,
+    capturedAt: capture.capturedAt, text: "Count 7", truncated: false };
+  const prompt = browserDraftPrompt(snapshot, { includeMedia: true, imageText: [result] });
+  const data = JSON.parse(prompt.slice(prompt.indexOf("{")));
+  expect(data.images).toEqual([descriptor]);
+  expect(data.metadata).toEqual({ language: "en" });
+  expect(data.imageText).toEqual([{ ...result, frame, source: descriptor }]);
+  expect(image.locator).toBe("local-image:1");
+});
+
+it.each([{ documentRevision: "other" }, { pageUrl: "https://example.org/other" }])(
+  "rejects OCR from another page before a draft handoff (%j)", async mismatch => {
+    const options = setup();
+    const imageText = [{ source: { url: "https://example.org/image.png" }, text: "Unrelated OCR",
+      pageUrl: capture.page.url, documentRevision: capture.documentRevision, ...mismatch }];
+    await expect(async () => prepareBrowserDraft({ ...options, attachments: { imageText } }))
+      .rejects.toThrow(t("Page changed. Read it again."));
+    expect(options.handoff).not.toHaveBeenCalled();
+    expect(browserDraftPrompt(capture, { selectionOnly: true, imageText })).not.toContain("Unrelated OCR");
+  },
+);
+
 it("does not include captured link targets in an ordinary draft", () => {
   const links = [{ label: "Reference", url: "https://example.org/reference" }];
   const linked = { ...capture, page: { ...capture.page, links, linksTruncated: true } };

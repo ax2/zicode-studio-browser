@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { pageImageDescription, pageMetadataRows } from "./browser-capture-media.js";
+import { matchesImageTextSource } from "./browser-capture-status.js";
 import { selectCapturedFrames } from "./browser-capture-frames.js";
 import { selectCapturedLinks } from "./browser-capture-links.js";
 import { selectCapturedTables } from "./browser-capture-tables.js";
@@ -65,11 +66,11 @@ export function browserNoteContent(capture, selectionOnly = false, { includeLink
   const media = wholePage && includeMedia ? capture.page : null;
   const frames = wholePage && includeFrames ? selectCapturedFrames(capture.page.frames, frameIndexes) : [];
   const recognized = selected ? [] : imageText;
-  if (imageTextOnly && !selected) {
-    if (!recognized.some(result => result.text?.trim())) throw new Error(t("Select the recognized image text you want to save."));
-    if (recognized.some(result => !result.text?.trim() || result.pageUrl !== capture.page.url || result.documentRevision !== capture.documentRevision)) {
-      throw new Error(t("Page or destination changed. Read the page again."));
-    }
+  if (imageTextOnly && !selected && !recognized.some(result => result.text?.trim())) {
+    throw new Error(t("Select the recognized image text you want to save."));
+  }
+  if (recognized.some(result => !matchesImageTextSource(capture, result))) {
+    throw new Error(t("Page or destination changed. Read the page again."));
   }
   const metadata = pageMetadataRows(media?.metadata);
   const images = media?.images ?? [];
