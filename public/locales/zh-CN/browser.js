@@ -247,6 +247,7 @@ export default {
   "Edit bookmark": "编辑书签",
   "Bookmarks saved": "书签已保存",
   "Search closed tabs": "查找已关闭的标签页",
+  "Browser session changed; reload before saving": "浏览器会话已变更，请重新载入后再保存。",
   "Reopen closed tab": "恢复关闭的标签页",
   "Restore the latest closed tab. The last 50 are kept after restart.":
     "恢复最近关闭的标签页，重启后仍保留最近 50 个。",

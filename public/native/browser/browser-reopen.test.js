@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/dom";
 import { setupBrowserApp } from "./browser-app.js";
+import { getLocale, setLocale } from "../studio-browser-sdk.js";
 let app;
 afterEach(async () => { await app?.canDeactivate(); document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const tab = n => ({ id: `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`, url: `https://example.org/${n}`, title: `Page ${n}`, zoom: 1, muted: false });
@@ -15,6 +16,7 @@ async function mount({ tabs = [tab(1), tab(3)], closedTabs = [{ tab: tab(2), ind
     if (name === "browser_control" && args.request.kind === "status") return { surfaceRevision: 0, tabs: [] };
     if (name === "browser_control" && args.request.kind === "create") return create?.(args.request);
     if (name === "browser_control" && args.request.kind === "present") return present?.();
+    if (name === "browser_control" && args.request.kind === "fullscreen") return { fullscreen: false };
     if (name === "browser_window_command") return windows?.(args);
     if (name === "browser_save_session") {
       if (reject(args)) throw Error("Test storage unavailable");
@@ -231,6 +233,27 @@ it("preserves the chosen closed tab and search results for retry on failed persi
   await waitFor(() => expect(dialog.open).toBe(false));
   expect(h.saved().activeTab).toBe(tab(4).id);
   expect(h.saved().closedTabs.map(item => item.tab.id)).toEqual([tab(2).id, tab(5).id]);
+});
+const sessionConflict = "Browser session changed; reload before saving";
+it.each([
+  ["zh-CN", "浏览器会话已变更，请重新载入后再保存。"],
+  ["en", sessionConflict],
+])("reports a failed closed-tab restore in %s in both the picker and toolbar", async (locale, expected) => {
+  const previous = getLocale();
+  let dialog;
+  try {
+    setLocale(locale);
+    const h = await mount({ closedTabs: closedEntries(), reject: () => { throw Error(sessionConflict); } });
+    dialog = await searchClosed(h.root);
+    dialog.querySelectorAll(".browser-tab-search-result")[1].click();
+    await waitFor(() => expect(dialog.querySelector('[role="status"]').textContent).toBe(expected));
+    expect(h.root.querySelector('[role="status"]').textContent).toBe(expected);
+    expect(dialog.open).toBe(true);
+    expect(h.saved().closedTabs).toEqual(closedEntries());
+  } finally {
+    dialog?.close();
+    setLocale(previous);
+  }
 });
 it("does not expose the closed tab picker in private windows", async () => {
   const h = await mount({ privateWindow: true, closedTabs: closedEntries() });
