@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { fireEvent, within } from "@testing-library/dom";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
+import { t } from "../studio-browser-sdk.js";
 
 const folder = (id, parentId = null) => ({ id, title: "Folder " + id, parentId });
 const link = (id, folderId = null) => ({ id, title: "Guide " + id, url: "https://docs.example/", folderId });
@@ -52,6 +53,50 @@ it.each([
 ])("does not ignore an unidentifiable exclusion (%j)", exclusion => {
   expect(() => createBookmarkSyncTree(tree, { selectable: true, selectionExclusions: [exclusion] }))
     .toThrow("Browser sync preview is unavailable");
+});
+
+it.each([
+  [["资料 › 指南"], ["资料", "指南"], '"资料 › 指南"', "资料 › 指南"],
+  [[t("Bookmarks root")], [], JSON.stringify(t("Bookmarks root")), t("Bookmarks root")],
+  [['"目录"'], ["目录"], JSON.stringify('"目录"'), "目录"],
+])("makes the locations %j and %j distinguishable to sighted and screen reader users", (previous, incoming, local, next) => {
+  const review = createBookmarkSyncTree(tree, {
+    selectable: true, restoring: true,
+    linkChanges: { guide: { kind: "update", destination: { previous, incoming } } },
+  });
+  const view = within(review.element);
+  const choice = view.getByRole("combobox");
+  const lines = [...review.element.querySelectorAll(".browser-bookmark-conflict small")];
+  expect(lines.map(line => line.textContent)).toEqual([
+    t("Local value") + " · " + local, t("Saved version") + " · " + next,
+  ]);
+  expect(choice.getAttribute("aria-describedby")).toBe(lines.map(line => line.id).join(" "));
+  expect(new Set(lines.map(line => line.id)).size).toBe(2);
+  view.getByRole("checkbox", { name: /Guide guide/ }).click();
+  expect(review.approval()).toBeNull();
+  fireEvent.change(choice, { target: { value: "incoming" } });
+  expect(review.approval().conflictChoices).toEqual({ guide: { destination: "incoming" } });
+});
+
+it("identifies same-name destination folders by saved order and warns if the host only supplies identical paths", () => {
+  const snapshot = {
+    folders: [{ ...folder("next"), title: "同名", position: 2 }, { ...folder("first"), title: "同名", position: 0 }],
+    bookmarks: [link("guide", "next")],
+  };
+  const review = createBookmarkSyncTree(snapshot, {
+    selectable: true,
+    linkChanges: { guide: { kind: "update", destination: { previous: ["同名"], incoming: ["同名"] } } },
+  });
+  const view = within(review.element);
+  const warning = view.getByText(t("The paths have identical folder names. Check the destination in the tree before choosing."));
+  const choice = view.getByRole("combobox");
+  expect(choice.getAttribute("aria-describedby").split(" ")).toContain(warning.id);
+  expect(view.getByRole("checkbox", { name: "同名 [1]" }).closest("li").contains(choice)).toBe(false);
+  expect(view.getByRole("checkbox", { name: "同名 [2]" }).closest("li").contains(choice)).toBe(true);
+  view.getByRole("checkbox", { name: /Guide guide/ }).click();
+  expect(review.approval()).toBeNull();
+  fireEvent.change(choice, { target: { value: "local" } });
+  expect(review.approval().conflictChoices).toEqual({ guide: { destination: "local" } });
 });
 
 it("keeps equal URLs distinct and sorts each folder independently without renumbering the reviewed data", () => {

@@ -480,6 +480,7 @@ export default {
   "Restore a locally deleted bookmark": "恢复本机已删除的书签",
   "Only the folder name is reviewed. Review the saved version again after the names match.": "本次只核对目录名称。名称一致后，请重新预览已保存的版本。",
   "Review folder name": "核对文件夹名称",
+  "The paths have identical folder names. Check the destination in the tree before choosing.": "两条路径的文件夹名称相同，请在书签树中核对目标文件夹后再选择。",
   "Only the folder name is reviewed. Transfer blocked children again after the names match.": "本次只核对目录名称。两端名称一致后，请重新传输被阻止的子项。",
   "Update this bookmark": "更新书签",
   "Approve selected bookmark changes": "确认所选书签变更",
