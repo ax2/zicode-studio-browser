@@ -48,6 +48,42 @@ it("filters across title and address and switches by the exact tab identity", as
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
 });
 
+it.each([false, true])("moves the actual focused result by page and to both ends (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => null, getIcon: () => undefined,
+    getTabs: () => Array.from({ length: 12 }, (_, n) => ({
+      id: String(n), url: `https://docs.example/${n}`, title: n % 2 ? "Guide" : "Notes",
+    })),
+  });
+  const input = getByRole(dialog, "searchbox");
+  const list = dialog.querySelector(".browser-tab-search-results");
+  fireEvent.input(input, { target: { value: "Guide" } });
+  const buttons = [...list.children];
+  expect(buttons).toHaveLength(6);
+  Object.defineProperty(list, "clientHeight", { value: 101 });
+  for (const [n, button] of buttons.entries()) Object.defineProperty(button, "offsetTop", { value: n * 50 });
+  const press = (key, options = {}) => fireEvent.keyDown(document.activeElement, { key, ...options });
+  for (const key of ["Home", "End", "PageDown", "PageUp"]) expect(press(key)).toBe(true);
+  expect(document.activeElement).toBe(input);
+  press("ArrowDown");
+  for (const options of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    expect(press("End", options)).toBe(true);
+    expect(document.activeElement).toBe(buttons[0]);
+  }
+  for (const [key, position] of [
+    ["PageDown", 2], ["PageDown", 4], ["PageDown", 5], ["PageUp", 3],
+    ["Home", 0], ["PageUp", 0], ["End", 5],
+  ]) {
+    expect(press(key)).toBe(false);
+    expect(document.activeElement).toBe(buttons[position]);
+  }
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.click(document.activeElement);
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("11"));
+});
+
 it.each(["Enter", "ArrowDown", "ArrowUp"])("leaves the IME's trailing %s at the search input", async key => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined);

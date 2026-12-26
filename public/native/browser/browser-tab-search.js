@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
+import { handleTabSearchKey } from "./browser-tab-search-keys.js";
 
 export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, onClose, closed = false }) {
   const element = (tag, className = "", text = "") => {
@@ -69,22 +70,8 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   }
 
   input.addEventListener("input", render);
-  dialog.addEventListener("keydown", event => {
-    if (event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target === input && event.key === "Enter") {
-      event.preventDefault();
-      void choose(matches[0]?.id);
-      return;
-    }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const buttons = [...results.children];
-    if (!buttons.length) return;
-    const current = buttons.indexOf(event.target);
-    if (current < 0 && event.target !== input) return;
-    event.preventDefault();
-    if (current < 0) (event.key === "ArrowDown" ? buttons[0] : buttons.at(-1)).focus();
-    else (buttons[current + (event.key === "ArrowDown" ? 1 : -1)] ?? input).focus();
-  });
+  dialog.addEventListener("keydown", event =>
+    handleTabSearchKey(event, input, results, () => void choose(matches[0]?.id)));
   dialog.addEventListener("close", () => {
     dialog.remove();
     onClose(chosen);
