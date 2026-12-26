@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { waitFor, within } from "@testing-library/dom";
+import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { getLocale, setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
@@ -39,19 +39,44 @@ afterEach(async () => {
 async function start(zh) {
   setLocale(zh ? "zh-CN" : "en");
   const sample = document.createElement("article");
-  document.body.append(sample);
+  const host = document.createElement("main");
   render.mockImplementation((url, range) => {
+    if (!url) return sample.remove();
     const text = sampleText(url, zh);
     sample.replaceChildren(...(text ? [selectableSample(text, range, zh)] : []));
+    host.querySelector(".browser-viewport").append(sample);
   });
   app = setupBrowserApp({ ...createHost(memory(), render, report, { zh }), ...offlineDrafts(zh) });
-  const host = document.createElement("main");
   document.body.append(host);
   app.renderContent(host);
   await app.openSource(docs, () => true);
   await waitFor(() => expect(render.mock.lastCall?.[0]).toBe(docs));
   return within(host);
 }
+
+it("preserves the presented page and selection while reordering tabs or changing settings", async () => {
+  const page = await start(false);
+  const field = page.getByRole("textbox", { name: "Sample text" });
+  page.getByRole("button", { name: "Select first sentence" }).click();
+  const end = field.selectionEnd;
+  expect(end).toBeGreaterThan(0);
+  const tab = page.getByRole("tab", { name: "docs.example" });
+  fireEvent.keyDown(tab, { key: "ArrowLeft", altKey: true, shiftKey: true });
+  await app.finishWindowWrites();
+  expect(page.getAllByRole("tab")[0].textContent).toBe("docs.example");
+  expect(field.isConnected).toBe(true);
+  expect(field.selectionEnd).toBe(end);
+  fireEvent.keyDown(document, { key: "=", ctrlKey: true });
+  await app.finishWindowWrites();
+  expect(field.isConnected).toBe(true);
+  expect(field.selectionEnd).toBe(end);
+  await app.openSource(reading, () => true);
+  expect(field.isConnected).toBe(false);
+  expect(page.getByRole("textbox", { name: "Sample text" }).value).toBe(sampleText(reading, false));
+  await app.canDeactivate();
+  expect(document.querySelector(".browser-viewport article")).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
 
 it("compares two local samples in the real sidebar, then clears the read-only draft", async () => {
   const page = await start(false);
