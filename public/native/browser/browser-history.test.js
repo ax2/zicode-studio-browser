@@ -36,6 +36,19 @@ it("requires explicit clear confirmation and sends the displayed watermark", asy
   getByRole(h.dialog, "button", { name: t("Confirm clear history") }).click(); await idle(h.dialog);
   expect(h.calls).toContainEqual({ kind: "clear", throughId: 2 });expect(h.dialog.textContent).toContain(t("Browsing history cleared"));
 });
+it("describes same-title visit actions by readable path and keeps the exact navigation target", async () => {
+  const url = "https://docs.example/%E8%AE%BE%E8%AE%A1?q=%E4%B8%AD";
+  const shown = "https://docs.example/设计?q=%E4%B8%AD";
+  const entries = [{ ...visit(2), title: "Docs", url }, { ...visit(1), title: "Docs" }];
+  const { dialog, onOpen } = await open({ handle: () => ({ entries, nextBefore: null, latestId: 2 }) });
+  const address = dialog.querySelector(".browser-history-meta");
+  expect(address.textContent).toBe(shown);
+  expect(address.title).toBe(url);
+  const openPage = getByRole(dialog, "button", { name: `${t("Open visited page")}: Docs`, description: shown });
+  openPage.click();
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(entries[0]));
+});
+
 it("keeps keyboard search focused and gives clear confirmation a safe default", async () => {
   const h = await open();
   const search = getByLabelText(h.dialog, t("Search browsing history"));
@@ -77,7 +90,98 @@ it("uses the unfiltered page returned by a successful visit deletion", async () 
   expect(getByRole(h.dialog, "status").textContent).toBe(t("History visit removed"));
 });
 
-it.each(["remove", "clear"])("remembers a successful %s while filtered history refresh fails", async kind => {
+it("only removes reviewed IDs, keeping the displayed query and newly loaded rows unchecked", async () => {
+  let applied = false;
+  const h = await open({ handle: r => {
+    if (r.kind === "removeSelected") applied = true;
+    if (applied) return { entries: [visit(2)], nextBefore: null, latestId: 2 };
+    return r.before
+      ? { entries: [visit(1)], nextBefore: null, latestId: 3 }
+      : { entries: [visit(3), visit(2)], nextBefore: 2, latestId: 3 };
+  } });
+  const { dialog } = h;
+  const action = key => getByRole(dialog, "button", { name: t(key) });
+  const checks = () => [...dialog.querySelectorAll('input[type="checkbox"]')];
+  fireEvent.input(getByRole(dialog, "searchbox"), { target: { value: "Page" } });
+  fireEvent.submit(dialog.querySelector("form"));
+  await idle(dialog);
+  action("Select visits").click();
+  expect(action("Review removal").disabled).toBe(true);
+  action("Select all loaded visits").click();
+  expect(checks().map(field => field.checked)).toEqual([true, true]);
+  action("Show older visits").click();
+  await idle(dialog);
+  expect(checks().map(field => field.checked)).toEqual([true, true, false]);
+  expect(document.activeElement).toBe(checks()[2]);
+  checks()[1].click();
+  checks()[2].click();
+  action("Review removal").click();
+  expect(document.activeElement).toBe(action("Change selected visits"));
+  expect(dialog.textContent).not.toContain("Page 2");
+  expect(dialog.textContent).not.toContain(t("Clear browsing history"));
+  action("Change selected visits").click();
+  expect(checks().map(field => field.checked)).toEqual([true, false, true]);
+  expect(h.calls.every(r => r.kind === "list")).toBe(true);
+  action("Review removal").click();
+  const confirm = action("Confirm removal");
+  confirm.click();
+  confirm.click();
+  await idle(dialog);
+  expect(h.calls.slice(3)).toEqual([
+    { kind: "removeSelected", ids: [3, 1] },
+    { kind: "list", query: "Page", before: null },
+  ]);
+  expect(getByRole(dialog, "searchbox").value).toBe("Page");
+  expect(dialog.querySelectorAll("[data-visit-id]")).toHaveLength(1);
+  expect(dialog.querySelector('[data-visit-id="2"]')).not.toBeNull();
+});
+
+it.each(["keydown", "cancel"])("backs out of review and selection via %s and invalidates detached confirmation", async path => {
+  const { dialog, calls } = await open();
+  const action = key => getByRole(dialog, "button", { name: t(key) });
+  const pressEscape = () => path === "keydown" ? fireEvent.keyDown(document.activeElement, { key: "Escape" })
+    : dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  action("Select visits").click();
+  action("Select all loaded visits").click();
+  action("Deselect all loaded visits").click();
+  expect(action("Review removal").disabled).toBe(true);
+  dialog.querySelector("input[type=checkbox]").click();
+  action("Review removal").click();
+  const confirm = action("Confirm removal");
+  fireEvent.keyDown(document.activeElement, { key: "Escape", isComposing: true });
+  fireEvent.keyDown(document.activeElement, { key: "Escape", repeat: true });
+  expect(document.activeElement).toBe(action("Change selected visits"));
+  expect(pressEscape()).toBe(false);
+  expect(document.activeElement).toBe(action("Review removal"));
+  expect(pressEscape()).toBe(false);
+  expect(document.activeElement).toBe(action("Select visits"));
+  confirm.click();
+  await idle(dialog);
+  expect(calls.map(r => r.kind)).toEqual(["list"]);
+});
+
+it("preserves the reviewed visits after a rejected batch, without falling back to a global clear", async () => {
+  const { dialog, calls } = await open({ handle: r => {
+    if (r.kind !== "list") throw Error("Selected visits changed. Cancel and refresh history.");
+    return { entries: [visit(2), visit(1)], nextBefore: null, latestId: 2 };
+  } });
+  const action = key => getByRole(dialog, "button", { name: t(key) });
+  action("Select visits").click();
+  action("Select all loaded visits").click();
+  action("Review removal").click();
+  action("Confirm removal").click();
+  await idle(dialog);
+  expect(calls.map(r => r.kind)).toEqual(["list", "removeSelected"]);
+  expect(dialog.textContent).toContain(t("Selected visits changed. Cancel and refresh history."));
+  expect(document.activeElement).toBe(action("Change selected visits"));
+  action("Change selected visits").click();
+  expect(dialog.querySelectorAll('input:checked')).toHaveLength(2);
+  action("Cancel").click();
+  expect(dialog.querySelectorAll("[data-visit-id]")).toHaveLength(2);
+  expect(calls).toHaveLength(2);
+});
+
+it.each(["remove", "removeSelected", "clear"])("remembers a successful %s while filtered history refresh fails", async kind => {
   let applied = false;
   let rejectRefresh = false;
   const refreshed = kind === "clear" ? [visit(3)] : [visit(1)];
@@ -104,22 +208,30 @@ it.each(["remove", "clear"])("remembers a successful %s while filtered history r
     clear.click();
     await idle(dialog);
     getByRole(dialog, "button", { name: t("Confirm clear history") }).click();
+  } else if (kind === "removeSelected") {
+    getByRole(dialog, "button", { name: t("Select visits") }).click();
+    getByRole(dialog, "checkbox", { name: /Page 2/ }).click();
+    getByRole(dialog, "button", { name: t("Review removal") }).click();
+    getByRole(dialog, "button", { name: t("Confirm removal") }).click();
   } else {
     getByRole(dialog, "button", { name: `${t("Remove visit")}: Page 2` }).click();
   }
   await idle(dialog);
   expect(dialog.querySelector('[data-visit-id="2"]')).toBeNull();
   expect(dialog.querySelector('[data-visit-id="3"]')).toBeNull();
-  expect(Boolean(dialog.querySelector('[data-visit-id="1"]'))).toBe(kind === "remove");
+  expect(Boolean(dialog.querySelector('[data-visit-id="1"]'))).toBe(kind !== "clear");
   expect(dialog.querySelector(".browser-history-confirm").hidden).toBe(true);
   expect(clear.disabled).toBe(kind === "clear");
-  expect(getByRole(dialog, "status").textContent).toContain(t(kind === "clear" ? "Browsing history cleared" : "History visit removed"));
+  const receipt = kind === "removeSelected" ? t("Removed {count} selected visits.").replace("{count}", "1")
+    : t(kind === "clear" ? "Browsing history cleared" : "History visit removed");
+  expect(getByRole(dialog, "status").textContent).toContain(receipt);
   expect(getByRole(dialog, "status").textContent).toContain("History refresh unavailable");
   expect(search.value).toBe("Page");
   getByRole(dialog, "button", { name: t("Refresh history") }).click();
   await idle(dialog);
-  expect(h.calls.filter(request => request.kind !== "list")).toEqual([kind === "clear"
-    ? { kind: "clear", throughId: 2 } : { kind: "remove", id: 2 }]);
+  const expected = kind === "removeSelected" ? { kind, ids: [2] }
+    : kind === "clear" ? { kind, throughId: 2 } : { kind, id: 2 };
+  expect(h.calls.filter(request => request.kind !== "list")).toEqual([expected]);
   expect(h.calls.at(-1)).toEqual({ kind: "list", query: "Page", before: null });
   expect(dialog.querySelector('[data-visit-id="3"]') !== null).toBe(kind === "clear");
 });

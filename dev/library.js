@@ -1,3 +1,5 @@
+import { createVisitHistory } from "./history.js";
+
 export async function native(request) {
   const response = await fetch("/__studio/browser", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
@@ -11,7 +13,7 @@ export async function native(request) {
 export function memory() {
   let session = { revision: 0, tabs: [], activeTab: null, closedTabs: [] };
   let bookmarks = { revision: 0, folders: [], bookmarks: [] };
-  let entries = [], latestId = 0;
+  const history = createVisitHistory();
   return async ({ kind, request, ...args }) => {
     if (kind === "state") return structuredClone({ profileId: "sandbox", session });
     if (kind === "save") {
@@ -34,24 +36,8 @@ export function memory() {
       } else if (request.kind !== "list") throw Error("unsupported");
       return structuredClone(bookmarks);
     }
-    if (kind === "visit") {
-      entries.unshift({ id: ++latestId, url: args.url, title: args.title, visitedAt: new Date().toISOString() });
-      return latestId;
-    }
-    if (kind === "history") {
-      if (request.kind === "remove") entries = entries.filter(row => row.id !== request.id);
-      else if (request.kind === "clear") entries = entries.filter(row => row.id > request.throughId);
-      else if (request.kind !== "list") throw Error("unsupported");
-      const { query = "", before, filters } = request;
-      const rows = entries.filter(row => {
-        const date = new Date(row.visitedAt);
-        const day = new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0,10);
-        return (!before || row.id < before) && (!filters?.host || new URL(row.url).hostname === filters.host) &&
-          (!filters?.from || day >= filters.from) && (!filters?.to || day <= filters.to) &&
-          (row.title + " " + row.url).toLowerCase().includes(query.toLowerCase());
-      });
-      return structuredClone({ entries: rows.slice(0,50), latestId, nextBefore: rows.length > 50 ? rows[49].id : null });
-    }
+    if (kind === "visit") return history.record(args);
+    if (kind === "history") return history.request(request);
     throw Error("unsupported");
   };
 }
