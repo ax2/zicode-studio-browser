@@ -20,6 +20,21 @@ it("previews imported counts without saving, then appends the whole hierarchy un
   expect(folders[2].parentId).toBe(folders[1].id); expect(bookmarks[1].folderId).toBe("imported");
   expect(document.querySelector("img")).toBeNull(); expect(f.library.folders).toHaveLength(1);
 });
+it("keeps the import preview until its destination fits the native byte limit", async () => {
+  const f = fixture();
+  f.transfer.buttons[0].click();
+  await waitFor(() => expect(f.transfer.preview.hidden).toBe(false));
+  const name = getByRole(f.transfer.preview, "textbox");
+  const confirm = getByRole(f.transfer.preview, "button", { name: t("Import bookmarks") });
+  name.value = "书".repeat(86);
+  confirm.click();
+  expect(f.save).not.toHaveBeenCalled();
+  expect(getByRole(f.transfer.preview, "alert").textContent).toBe(t("Use a shorter folder name."));
+  name.value = "书".repeat(85);
+  name.dispatchEvent(new Event("input"));
+  confirm.click();
+  await waitFor(() => expect(f.save).toHaveBeenCalledOnce());
+});
 it("retains the preview on save failure and allows retry without changing the original library", async () => {
   const f = fixture(); f.save.mockRejectedValueOnce(Error("Bookmarks changed")); f.transfer.buttons[0].click();
   await waitFor(() => expect(f.transfer.preview.hidden).toBe(false));const confirm = getByRole(f.transfer.preview, "button", { name: t("Import bookmarks") });confirm.click();

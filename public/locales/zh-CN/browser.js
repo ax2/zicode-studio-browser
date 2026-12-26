@@ -69,6 +69,10 @@ export default {
   "The model request could not be completed. Check the selected model and credentials.": "模型请求未能完成，请检查所选模型和凭据。",
   "Could not load Pi models. Open Chat or model settings, then retry.": "无法读取 Pi 模型，请打开聊天或模型设置后重试。",
   "Enter a folder name": "请输入文件夹名称。",
+  "Enter a bookmark name.": "请输入书签名称。",
+  "Use a shorter bookmark name.": "请缩短书签名称。",
+  "Use a shorter bookmark URL.": "请缩短书签网址。",
+  "Enter an HTTP or HTTPS address without a username or password.": "请输入不含用户名或密码的 HTTP 或 HTTPS 网址。",
   "HTML imports allow up to 32 MiB, 50,000 links and 999 folders per file. The profile has a 4 MiB bookmark storage limit.":
     "每个 HTML 文件最多 32 MiB、50,000 个链接和 999 个文件夹。当前浏览器资料的书签存储上限为 4 MiB。",
   "Skip duplicate URLs": "跳过重复网址",

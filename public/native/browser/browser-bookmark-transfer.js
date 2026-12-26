@@ -1,5 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
-import { bookmarkUrlKey, folderOptions, nextBookmarkPosition } from "./browser-bookmarks-data.js";
+import { bookmarkNameError, bookmarkUrlKey, folderOptions, nextBookmarkPosition } from "./browser-bookmarks-data.js";
 
 function reviewDuplicates(imported, library) {
   const saved = new Set(library.bookmarks.map(bookmarkUrlKey));
@@ -62,10 +62,15 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
     const title = document.createElement("input");
     title.className = "ui-input";
     title.value = t("Imported bookmarks");
-    title.maxLength = 256;
     title.required = true;
     label.append(title);
-    title.addEventListener("input", () => title.setCustomValidity(""));
+    const nameWarning = document.createElement("div");
+    nameWarning.setAttribute("role", "alert");
+    nameWarning.hidden = true;
+    title.addEventListener("input", () => {
+      title.removeAttribute("aria-invalid");
+      nameWarning.hidden = true;
+    });
 
     let reviewedRevision;
     let analysis;
@@ -92,9 +97,11 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
     const review = { refresh };
     const confirm = button("Import bookmarks", async () => {
       if (pending !== review || !isOpen()) return;
-      if (!title.value.trim()) {
-        title.setCustomValidity(t("Enter a folder name"));
-        title.reportValidity();
+      const nameError = bookmarkNameError(title.value.trim(), true);
+      if (nameError) {
+        title.setAttribute("aria-invalid", "true");
+        nameWarning.textContent = nameError;
+        nameWarning.hidden = false;
         return;
       }
       const current = getLibrary();
@@ -118,7 +125,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
 
     refresh();
     pending = review;
-    preview.replaceChildren(summary, option, duplicates, skipped, label, actions);
+    preview.replaceChildren(summary, option, duplicates, skipped, label, nameWarning, actions);
     preview.hidden = false;
   }
 
