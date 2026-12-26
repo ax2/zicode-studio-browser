@@ -154,6 +154,9 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
   }
   return {
     nativeSurface: false,
+    startupModeHint: zh
+      ? "仅用于离线测试，桌面端的启动设置保持不变。"
+      : "For offline testing only. Studio Desktop keeps its own startup setting.",
     notify: report,
     listen: async (_, listener) => { emit = listener; return () => { emit = () => {}; }; },
     async invoke(command, args = {}) {
@@ -197,7 +200,13 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
             throw Error(zh ? "无法保存标签栏布局，已保留原设置。" : "Could not save the tab layout. Your previous layout was kept.", { cause });
           }
         }
-        case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
+        case "browser_set_startup_mode": {
+          const { mode } = args;
+          if (mode !== "browser" && mode !== "workspace") throw Error("invalid_preference");
+          const saved = await library({ kind: "setStartupMode", mode });
+          if (saved !== mode) throw Error("invalid_preference");
+          return saved;
+        }
         case "browser_set_search_engine": return library({ kind: "setSearchEngine", engine: args.engine });
         case "browser_set_custom_search_template":
           return args.template === null

@@ -45,6 +45,9 @@ struct State {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
     State {},
+    SetStartupMode {
+        mode: String,
+    },
     SetSearchEngine {
         engine: String,
     },
@@ -109,6 +112,9 @@ impl Store {
     fn handle(&mut self, request: Request) -> Result<Value, String> {
         Ok(match request {
             Request::State {} => json!(self.state(OWNER)?),
+            Request::SetStartupMode { mode } => {
+                preferences::set_startup_mode(&self.0, OWNER, mode)?
+            }
             Request::SetSearchEngine { engine } => preferences::set_engine(&self.0, OWNER, engine)?,
             Request::SetCustomSearchTemplate { template } => {
                 preferences::set_template(&self.0, OWNER, template)?

@@ -1,6 +1,10 @@
 import { formatBrowserSearchTemplate, searchProviders } from "../public/native/browser/browser-address.js";
 
 export function setPreference(preferences, kind, args) {
+  if (kind === "setStartupMode" && (args.mode === "browser" || args.mode === "workspace")) {
+    preferences.startupMode = args.mode;
+    return preferences.startupMode;
+  }
   if (kind === "setSearchEngine" && searchProviders.some(([id]) => args.engine === id)) {
     preferences.searchEngine = args.engine;
     return preferences.searchEngine;

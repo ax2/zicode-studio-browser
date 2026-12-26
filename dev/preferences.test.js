@@ -8,6 +8,34 @@ function sandbox(store = memory()) {
   return createHost(store, vi.fn(), vi.fn()).invoke;
 }
 
+it("keeps the startup choice in the selected sandbox without replacing other settings or the session", async () => {
+  const store = memory();
+  const first = sandbox(store);
+  const second = sandbox(store);
+  expect((await first("browser_get_state")).startupMode).toBe("browser");
+  await second("browser_set_search_engine", { engine: "baidu" });
+  await second("browser_set_vertical_tabs", { vertical: true });
+  const before = await store({ kind: "state" });
+  for (const mode of ["workspace", "browser"]) {
+    await first("browser_set_startup_mode", { mode });
+    expect((await second("browser_get_state")).startupMode).toBe(mode);
+    expect(await store({ kind: "state" })).toEqual({ ...before, startupMode: mode });
+    expect((await sandbox()("browser_get_state")).startupMode).toBe("browser");
+  }
+});
+
+it("rejects invalid startup modes and missing or mismatched acknowledgements", async () => {
+  const invoke = sandbox();
+  await invoke("browser_set_startup_mode", { mode: "workspace" });
+  for (const mode of ["", "unknown", "Workspace", null, undefined, false, ["browser"]]) {
+    await expect(invoke("browser_set_startup_mode", { mode })).rejects.toThrow();
+  }
+  expect((await invoke("browser_get_state")).startupMode).toBe("workspace");
+  for (const store of [async () => {}, async () => "browser", async () => { throw Error("write failed"); }]) {
+    await expect(sandbox(store)("browser_set_startup_mode", { mode: "workspace" })).rejects.toThrow();
+  }
+});
+
 it("returns every saved provider and keeps it local to the current store", async () => {
   const store = memory();
   const invoke = sandbox(store);

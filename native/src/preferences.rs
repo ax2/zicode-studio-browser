@@ -5,9 +5,14 @@ use serde_json::{json, Value};
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Preferences {
+    startup_mode: String,
     search_engine: String,
     custom_search_template: Option<String>,
     vertical_tabs: bool,
+}
+
+fn valid_startup_mode(mode: &str) -> bool {
+    matches!(mode, "browser" | "workspace")
 }
 
 fn valid_engine(engine: &str) -> bool {
@@ -74,6 +79,9 @@ fn write(db: &Connection, owner: &str, name: &str, value: &str) -> Result<(), St
 
 pub(super) fn load(db: &Connection, owner: &str) -> Result<Preferences, String> {
     Ok(Preferences {
+        startup_mode: read(db, owner, "startupMode")?
+            .filter(|value| valid_startup_mode(value))
+            .unwrap_or_else(|| "browser".into()),
         search_engine: read(db, owner, "searchEngine")?
             .filter(|value| valid_engine(value))
             .unwrap_or_else(|| "bing".into()),
@@ -81,6 +89,18 @@ pub(super) fn load(db: &Connection, owner: &str) -> Result<Preferences, String> 
             .filter(|value| valid_template(value)),
         vertical_tabs: read(db, owner, "verticalTabs")?.as_deref() == Some("true"),
     })
+}
+
+pub(super) fn set_startup_mode(
+    db: &Connection,
+    owner: &str,
+    mode: String,
+) -> Result<Value, String> {
+    if !valid_startup_mode(&mode) {
+        return Err("invalid_preference".into());
+    }
+    write(db, owner, "startupMode", &mode)?;
+    Ok(Value::String(mode))
 }
 
 pub(super) fn set_engine(db: &Connection, owner: &str, engine: String) -> Result<Value, String> {

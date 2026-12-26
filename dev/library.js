@@ -27,7 +27,7 @@ export function memory() {
   const history = createVisitHistory();
   return async ({ kind, request, ...args }) => {
     if (kind === "state") return structuredClone({ profileId: "sandbox", session, ...preferences });
-    if (["setSearchEngine", "setCustomSearchTemplate", "removeCustomSearchTemplate", "setVerticalTabs"].includes(kind)) {
+    if (["setStartupMode", "setSearchEngine", "setCustomSearchTemplate", "removeCustomSearchTemplate", "setVerticalTabs"].includes(kind)) {
       const { setPreference } = await import("./preferences.js");
       return setPreference(preferences, kind, args);
     }
