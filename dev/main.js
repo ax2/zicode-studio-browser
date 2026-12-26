@@ -24,6 +24,7 @@ function report(text) {
 }
 const panel = document.createElement("article");
 panel.className = "demo-page";
+const onZoom = zoom => { panel.style.zoom = String(zoom); };
 function render(url, range) {
   if (!url) { panel.remove(); return; }
   const host = document.querySelector(".browser-viewport");
@@ -48,7 +49,7 @@ function render(url, range) {
   host.append(panel);
 }
 const app = setupBrowserApp({
-  ...createHost(persistent ? native : memory(), render, report, { zh }),
+  ...createHost(persistent ? native : memory(), render, report, { zh, onZoom }),
   ...offlineDrafts(zh),
 });
 app.renderContent(byId("app"));

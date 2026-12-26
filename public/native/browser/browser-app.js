@@ -801,7 +801,10 @@ export function setupBrowserApp(options = {}) {
     const addressVersion = openingBlankTab === page?.id ? requestedBlankTab?.addressVersion : undefined;
     addressEditor.sync(page?.localPdf || page?.localDocument ? { ...page, url: "" } : page, addressVersion);
     if (!tabs.length) { preview.clear(); viewport.textContent = t("Open a new tab to browse"); }
-    else if (!startupState.pending() && !viewport.querySelector(".browser-overlay-preview, .browser-new-tab-shortcuts, .browser-local-document")) viewport.textContent = "";
+    // The non-native host renders its live page inside the viewport. Clear
+    // empty-tab text without detaching that page on a toolbar repaint.
+    else if (!startupState.pending() && (nativeSurface || !viewport.firstElementChild) &&
+      !viewport.querySelector(".browser-overlay-preview, .browser-new-tab-shortcuts, .browser-local-document")) viewport.textContent = "";
     if (!page?.localDocument) viewport.querySelector(".browser-local-document")?.remove();
   }
   function makeButton(label, action) {
