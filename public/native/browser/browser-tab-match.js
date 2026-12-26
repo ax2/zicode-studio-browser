@@ -1,20 +1,4 @@
-// Only display printable non-ASCII characters from a web path. Keep delimiters,
-// the host, query and fragment as written. The original URL is always the target.
-export function readableTabAddress(url) {
-  if (!url.includes("%")) return url;
-  const webPath = /^(https?:\/\/[^/?#@\\]+)(\/[^?#]*)/i.exec(url);
-  if (!webPath) return url;
-  const [, origin, path] = webPath;
-  const readable = path.replace(/%[c-f][\da-f](?:%[89ab][\da-f]){1,3}/gi, encoded => {
-    try {
-      const value = decodeURIComponent(encoded);
-      return /[\p{C}\p{Z}]/u.test(value) ? encoded : value;
-    } catch {
-      return encoded;
-    }
-  });
-  return origin + readable + url.slice(webPath[0].length);
-}
+import { readableAddress } from "./browser-readable-address.js";
 
 const normalize = text => text.normalize("NFC").toLocaleLowerCase();
 
@@ -26,7 +10,7 @@ export function createTabMatcher() {
     const matches = [];
     for (const [index, tab] of tabs.entries()) {
       const url = tab.url ?? "";
-      if (!addresses.has(url)) addresses.set(url, readableTabAddress(url));
+      if (!addresses.has(url)) addresses.set(url, readableAddress(url));
       const address = addresses.get(url);
       if (words.length) {
         const text = normalize([tab.group?.name, tab.title, url, address === url ? "" : address].join(" "));
