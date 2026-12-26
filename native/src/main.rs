@@ -48,6 +48,10 @@ enum Request {
     SetSearchEngine {
         engine: String,
     },
+    SetCustomSearchTemplate {
+        template: String,
+    },
+    RemoveCustomSearchTemplate {},
     Save {
         #[serde(rename = "expectedRevision")]
         expected_revision: i64,
@@ -103,6 +107,10 @@ impl Store {
         Ok(match request {
             Request::State {} => json!(self.state(OWNER)?),
             Request::SetSearchEngine { engine } => preferences::set_engine(&self.0, OWNER, engine)?,
+            Request::SetCustomSearchTemplate { template } => {
+                preferences::set_template(&self.0, OWNER, template)?
+            }
+            Request::RemoveCustomSearchTemplate {} => preferences::remove_template(&self.0, OWNER)?,
             Request::Bookmarks { request } => json!(self.bookmarks(OWNER, request)?),
             Request::History { request } => json!(self.history(OWNER, request)?),
             Request::Visit { url, title } => {

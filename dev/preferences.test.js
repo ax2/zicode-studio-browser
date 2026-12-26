@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import { resolveBrowserAddress, searchProviders } from "../public/native/browser/browser-address.js";
 import { createHost } from "./host.js";
 import { memory } from "./library.js";
+import templates from "./search-templates.json";
 
 function sandbox(store = memory()) {
   return createHost(store, vi.fn(), vi.fn()).invoke;
@@ -35,4 +36,37 @@ it("rejects invalid provider values without losing the last valid choice", async
 it("propagates a provider write failure to the existing settings menu", async () => {
   const invoke = sandbox(async () => { throw Error("write failed"); });
   await expect(invoke("browser_set_search_engine", { engine: "google" })).rejects.toThrow("write failed");
+});
+
+it("uses the saved template until explicit removal, retaining the built-in choice", async () => {
+  const store = memory();
+  const invoke = sandbox(store);
+  const save = template => invoke("browser_set_custom_search_template", { template });
+  for (const template of templates.valid) {
+    expect(await save(template)).toBe(template);
+    expect((await sandbox(store)("browser_get_state")).customSearchTemplate).toBe(template);
+  }
+  await save(templates.valid[0]);
+  await invoke("browser_set_search_engine", { engine: "baidu" });
+  const query = "样例 + # & ?";
+  const resolve = async () => {
+    const state = await invoke("browser_get_state");
+    return new URL(resolveBrowserAddress(query, state.searchEngine, state.customSearchTemplate));
+  };
+  expect([...(await resolve()).searchParams]).toEqual([["group", "guide"], ["q", query]]);
+  expect((await sandbox()("browser_get_state")).customSearchTemplate ?? null).toBeNull();
+  expect(await save(null)).toBeNull();
+  expect((await resolve()).searchParams.get("wd")).toBe(query);
+  expect((await invoke("browser_get_state")).session.revision).toBe(0);
+});
+
+it("does not mistake missing, invalid or oversized templates for removal", async () => {
+  const invoke = sandbox();
+  const save = template => invoke("browser_set_custom_search_template", { template });
+  const previous = templates.valid[0];
+  await save(previous);
+  for (const template of [...templates.invalid, previous + "字".repeat(5500), undefined, false]) {
+    await expect(save(template)).rejects.toThrow();
+  }
+  expect((await invoke("browser_get_state")).customSearchTemplate).toBe(previous);
 });

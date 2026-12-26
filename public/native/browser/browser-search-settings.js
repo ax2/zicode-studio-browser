@@ -1,7 +1,19 @@
 import { t } from "../studio-browser-sdk.js";
 import { formatBrowserSearchTemplate, searchProviders } from "./browser-address.js";
 
-function createCustomSearch({ save, report }) {
+function createSaveNotice({ report, clearError }) {
+  let failure = "";
+  return {
+    failed(message) { failure = message; report(message); },
+    saved() {
+      if (failure) clearError?.(failure);
+      failure = "";
+    },
+  };
+}
+
+function createCustomSearch({ save, report, clearError }) {
+  const notice = createSaveNotice({ report, clearError });
   const element = document.createElement("details");
   element.className = "browser-custom-search";
   const summary = document.createElement("summary");
@@ -57,9 +69,16 @@ function createCustomSearch({ save, report }) {
     cancel.disabled = pending;
   };
   const reset = () => { input.value = current ?? ""; render(); };
+  const closeEditor = () => {
+    // Disabling the pending controls can move focus to the document body.
+    const restore = element.open && (element.contains(document.activeElement) || document.activeElement === document.body);
+    reset();
+    element.open = false;
+    if (restore) summary.focus();
+  };
   input.addEventListener("input", render);
   element.addEventListener("toggle", () => { if (!element.open && !pending) reset(); });
-  cancel.addEventListener("click", () => { reset(); element.open = false; });
+  cancel.addEventListener("click", closeEditor);
 
   async function persist(template) {
     pending = true;
@@ -67,13 +86,15 @@ function createCustomSearch({ save, report }) {
     render();
     try {
       const saved = await save(template);
-      if (saved !== null && !formatBrowserSearchTemplate(saved, "preview")) throw new Error("Invalid search template response");
+      if (template === null ? saved !== null : !formatBrowserSearchTemplate(saved, "preview")) {
+        throw new Error("Invalid search template response");
+      }
       if (commit !== generation) return;
       current = saved;
-      reset();
-      element.open = false;
+      notice.saved();
+      closeEditor();
     } catch {
-      if (commit === generation) report(t("Custom search could not be saved. Your previous choice was kept."));
+      if (commit === generation) notice.failed(t("Custom search could not be saved. Your previous choice was kept."));
     } finally {
       if (commit === generation) { pending = false; render(); }
     }
@@ -115,24 +136,21 @@ export function createBrowserSearchSettings({ save, saveTemplate, report, clearE
     select.append(option);
   }
   let current = "bing";
-  let failure = "";
+  const notice = createSaveNotice({ report, clearError });
   select.addEventListener("change", async () => {
     select.disabled = true;
     try {
       const saved = await save(select.value);
       if (!searchProviders.some(([id]) => id === saved)) throw new Error("Invalid provider response");
       current = saved;
-      if (failure) clearError?.(failure);
-      failure = "";
+      notice.saved();
     } catch {
-      failure = t("Search engine could not be saved. Your previous choice was kept.");
-      report(failure);
-    }
-    finally { select.value = current; select.disabled = false; }
+      notice.failed(t("Search engine could not be saved. Your previous choice was kept."));
+    } finally { select.value = current; select.disabled = false; }
   });
   label.append(select);
   element.append(label);
-  const custom = saveTemplate ? createCustomSearch({ save: saveTemplate, report }) : null;
+  const custom = saveTemplate ? createCustomSearch({ save: saveTemplate, report, clearError }) : null;
   if (custom) element.append(custom.element);
   return {
     element,

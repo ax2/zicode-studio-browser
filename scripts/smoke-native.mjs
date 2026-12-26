@@ -30,6 +30,7 @@ const tab = { id:"c65c5747-0038-4526-99f4-04de5a082af6", url:"https://studio.exa
 const save = {kind:"save", expectedRevision:0, tabs:[tab], activeTab:tab.id};
 const bookmark = {kind:"bookmarks", request:{kind:"save",expectedRevision:0,folders:[],bookmarks:[{...tab,folderId:null}]}};
 const history = {kind:"history", request:{kind:"list",query:"调试"}};
+const template = "https://search.example/results?group=guide&q={query}";
 try {
   await session(async call => {
     assert.equal(await call(save,"https://example.invalid"),403);
@@ -37,6 +38,8 @@ try {
     assert.equal((await call({kind:"state"})).data.searchEngine,"bing");
     assert.equal((await call({kind:"setSearchEngine",engine:"duckDuckGo"})).data,"duckDuckGo");
     assert.ok((await call({kind:"setSearchEngine",engine:"unknown"})).error);
+    assert.equal((await call({kind:"setCustomSearchTemplate",template})).data,template);
+    assert.ok((await call({kind:"setCustomSearchTemplate",template:"bad"})).error);
     assert.equal((await call(save)).data.revision,1);
     assert.equal((await call(save)).error,"stale_session");
     assert.equal((await call(bookmark)).data.revision,1);
@@ -45,8 +48,11 @@ try {
     assert.ok((await call({kind:"visit",title:tab.title,url:tab.url})).data);
   });
   await session(async call => {
-    assert.deepEqual((await call({kind:"state"})).data.session.tabs,[tab]);
-    assert.equal((await call({kind:"state"})).data.searchEngine,"duckDuckGo");
+    const state = (await call({kind:"state"})).data;
+    assert.deepEqual(state.session.tabs,[tab]);
+    assert.equal(state.searchEngine,"duckDuckGo");
+    assert.equal(state.customSearchTemplate,template);
+    assert.equal((await call({kind:"removeCustomSearchTemplate"})).data,null);
     assert.equal((await call({kind:"bookmarks",request:{kind:"list"}})).data.bookmarks[0].url,tab.url);
     const page=(await call(history)).data;
     assert.equal(page.entries.length,1);
@@ -68,6 +74,7 @@ try {
     const [older, latest] = session.closedTabs;
     assert.equal(older.tab.url, tab.url);
     assert.equal(latest.tab.url, "https://studio.example/second");
+    assert.equal((await call({kind:"state"})).data.customSearchTemplate,null);
     const restored = (await call({ ...save, expectedRevision: session.revision })).data;
     assert.deepEqual(restored.tabs, [tab]);
     assert.deepEqual(restored.closedTabs, [latest]);

@@ -113,6 +113,10 @@ export function createHost(library, render, report, { zh = true } = {}) {
         case "browser_set_vertical_tabs": prefs.verticalTabs = args.vertical; return;
         case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
         case "browser_set_search_engine": return library({ kind: "setSearchEngine", engine: args.engine });
+        case "browser_set_custom_search_template":
+          return args.template === null
+            ? library({ kind: "removeCustomSearchTemplate" })
+            : library({ kind: "setCustomSearchTemplate", template: args.template });
         default: return unsupported();
       }
     },

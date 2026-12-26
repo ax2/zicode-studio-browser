@@ -6,10 +6,48 @@ use serde_json::{json, Value};
 #[serde(rename_all = "camelCase")]
 pub(super) struct Preferences {
     search_engine: String,
+    custom_search_template: Option<String>,
 }
 
 fn valid_engine(engine: &str) -> bool {
     matches!(engine, "bing" | "baidu" | "google" | "duckDuckGo")
+}
+
+// Mirrors formatBrowserSearchTemplate. Only a single query parameter value
+// may contain the marker. Parse locally without contacting a provider.
+fn valid_template(template: &str) -> bool {
+    const MARKER: &str = "{query}";
+    if template.len() > 16_384
+        || template.contains(['#', '\\', '\u{feff}'])
+        || template
+            .chars()
+            .any(|ch| ch.is_ascii_control() || ch.is_whitespace())
+    {
+        return false;
+    }
+    let Some((scheme, rest)) = template.split_once("://") else {
+        return false;
+    };
+    let authority = rest.split(['/', '?']).next().unwrap_or_default();
+    if !scheme.eq_ignore_ascii_case("https") || authority.is_empty() || authority.contains('@') {
+        return false;
+    }
+    let Some((_, query)) = rest.split_once('?') else {
+        return false;
+    };
+    if !query.split('&').any(|field| {
+        field
+            .split_once('=')
+            .is_some_and(|(key, value)| !key.is_empty() && value.contains(MARKER))
+    }) {
+        return false;
+    }
+    let remainder = template.replacen(MARKER, "", 1).to_ascii_lowercase();
+    if remainder.contains(['{', '}']) || remainder.contains("%7b") || remainder.contains("%7d") {
+        return false;
+    }
+    reqwest::Url::parse(&template.replace(MARKER, "preview"))
+        .is_ok_and(|url| url.has_host() && url.username().is_empty() && url.password().is_none())
 }
 
 fn read(db: &Connection, owner: &str, name: &str) -> Result<Option<String>, String> {
@@ -38,6 +76,8 @@ pub(super) fn load(db: &Connection, owner: &str) -> Result<Preferences, String> 
         search_engine: read(db, owner, "searchEngine")?
             .filter(|value| valid_engine(value))
             .unwrap_or_else(|| "bing".into()),
+        custom_search_template: read(db, owner, "customSearchTemplate")?
+            .filter(|value| valid_template(value)),
     })
 }
 
@@ -47,6 +87,27 @@ pub(super) fn set_engine(db: &Connection, owner: &str, engine: String) -> Result
     }
     write(db, owner, "searchEngine", &engine)?;
     Ok(json!(engine))
+}
+
+pub(super) fn set_template(
+    db: &Connection,
+    owner: &str,
+    template: String,
+) -> Result<Value, String> {
+    if !valid_template(&template) {
+        return Err("invalid_preference".into());
+    }
+    write(db, owner, "customSearchTemplate", &template)?;
+    Ok(Value::String(template))
+}
+
+pub(super) fn remove_template(db: &Connection, owner: &str) -> Result<Value, String> {
+    db.execute(
+        "DELETE FROM dev_preferences WHERE owner=?1 AND name='customSearchTemplate'",
+        [owner],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(Value::Null)
 }
 
 #[cfg(test)]

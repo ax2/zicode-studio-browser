@@ -24,8 +24,8 @@ it("previews the encoded address without saving and preserves the previous templ
   const previous = "https://old.example/?q={query}";
   const next = "https://new.example/?key={query}";
   const saveTemplate = vi.fn().mockRejectedValueOnce(new Error("disk error")).mockImplementation(async value => value);
-  const report = vi.fn();
-  const settings = createBrowserSearchSettings({ save: vi.fn(), saveTemplate, report });
+  const report = vi.fn(), clearError = vi.fn();
+  const settings = createBrowserSearchSettings({ save: vi.fn(), saveTemplate, report, clearError });
   const menu = settings.element.querySelector("details");
   const editor = menu.querySelector(".browser-custom-search-editor");
   const input = editor.querySelector("input");
@@ -54,9 +54,57 @@ it("previews the encoded address without saving and preserves the previous templ
 
   submit();
   await vi.waitFor(() => expect(settings.template()).toBe(next));
+  expect(clearError).toHaveBeenCalledWith(report.mock.calls[0][0]);
   expect(saveTemplate).toHaveBeenCalledWith(next);
   remove.click();
   await vi.waitFor(() => expect(settings.template()).toBeNull());
+  expect(clearError).toHaveBeenCalledOnce();
   expect(saveTemplate).toHaveBeenLastCalledWith(null);
   expect(settings.value()).toBe("google");
+});
+
+it("returns focus to the editor summary without taking it from another control", async () => {
+  let complete;
+  const saveTemplate = vi.fn(() => new Promise(resolve => { complete = resolve; }));
+  const settings = createBrowserSearchSettings({ save: vi.fn(), saveTemplate, report: vi.fn() });
+  document.body.append(settings.element);
+  try {
+    const menu = settings.element.querySelector("details");
+    const summary = menu.querySelector("summary");
+    const provider = settings.element.querySelector("select");
+    const [apply, remove, cancel] = menu.querySelectorAll("button");
+    const input = menu.querySelector("input");
+    settings.initialize();
+    menu.open = true;
+    cancel.focus();
+    cancel.click();
+    expect(document.activeElement).toBe(summary);
+    menu.open = true;
+    input.value = "https://search.example/?q={query}";
+    input.dispatchEvent(new Event("input"));
+    apply.focus();
+    apply.click();
+    complete(input.value);
+    await vi.waitFor(() => expect(menu.open).toBe(false));
+    expect(document.activeElement).toBe(summary);
+    menu.open = true;
+    remove.click();
+    provider.focus();
+    complete(null);
+    await vi.waitFor(() => expect(menu.open).toBe(false));
+    expect(document.activeElement).toBe(provider);
+  } finally { settings.element.remove(); }
+});
+
+it("rejects a null save response instead of interpreting it as removal", async () => {
+  const report = vi.fn();
+  const settings = createBrowserSearchSettings({ save: vi.fn(), saveTemplate: async () => null, report });
+  const previous = "https://old.example/?q={query}";
+  settings.initialize("bing", previous);
+  const input = settings.element.querySelector("input");
+  input.value = "https://new.example/?q={query}";
+  input.dispatchEvent(new Event("input"));
+  settings.element.querySelector("button").click();
+  await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
+  expect(settings.template()).toBe(previous);
 });
