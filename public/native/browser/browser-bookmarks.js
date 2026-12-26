@@ -5,6 +5,7 @@ import { currentBookmarks, showBookmarkCopies } from "./browser-bookmark-copies.
 import { createBookmarkSearch } from "./browser-bookmark-search.js";
 import { showBookmarkMove } from "./browser-bookmark-move.js";
 import { createBookmarkDraftGuard } from "./browser-bookmark-draft.js";
+import { isBookmarkRevisionConflict, offerBookmarkReload } from "./browser-bookmark-recovery.js";
 import { createBookmarkTransfer } from "./browser-bookmark-transfer.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
@@ -33,11 +34,18 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
   const heading = el("h2", "", t("Bookmarks"));
   const content = el("fieldset", "browser-bookmarks-content");
   const message = el("p"); message.setAttribute("role", "status");
+  let recoveryFocus = null;
   const run = async action => {
     if (busy) return; busy = true; content.disabled = true; message.textContent = "";
     try { await action(); }
     catch (error) { message.textContent = t(String(error?.message ?? error)); }
-    finally { busy = false; content.disabled = false; guard.restoreFocus(); }
+    finally {
+      busy = false; content.disabled = false; guard.restoreFocus();
+      if (dialog.open && recoveryFocus?.isConnected && [dialog, document.body].includes(document.activeElement)) {
+        recoveryFocus.focus();
+      }
+      recoveryFocus = null;
+    }
   };
   const button = (label, action, className = "ui-button ui-button--secondary") => {
     const node = el("button", className, t(label)); node.type = "button";
@@ -154,6 +162,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       const addressError = url && bookmarkUrlError(url.value.trim());
       if (addressError) return invalid(url, addressError);
       void run(async () => {
+        if (submit.disabled) return;
         const id = draft.id ?? crypto.randomUUID();
         const parentId = parent.value || null;
         const previousParent = isFolder ? draft.parentId : draft.folderId;
@@ -164,12 +173,31 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
           : { id, title: title.value.trim(), url: url.value.trim(), folderId: parentId, ...placement, ...(shortcut.checked ? { shortcut: true } : {}) };
         const list = isFolder ? library.folders : library.bookmarks;
         const next = draft.id ? list.map(old => old.id === id ? item : old) : [...list, item];
-        await save(isFolder ? next : library.folders, isFolder ? library.bookmarks : next);
+        try {
+          await save(isFolder ? next : library.folders, isFolder ? library.bookmarks : next);
+        } catch (error) {
+          if (isFolder || !isBookmarkRevisionConflict(error)) throw error;
+          if (!dialog.open || !form.isConnected) return;
+          offerBookmarkReload({
+            form, submit, parent, base: library, id: draft.id, button,
+            read: () => request({ kind: "list" }),
+            focusAfter: node => { recoveryFocus = node; },
+            accept(latest, position) {
+              const destination = parent.value;
+              library = latest;
+              draft.position = position;
+              const updated = folderSelect("Bookmark folder", destination);
+              parent.replaceChildren(...updated.options);
+              parent.value = destination;
+              render({ retainedEditor: form });
+            },
+          });
+        }
       });
     });
     return form;
   }
-  function render() {
+  function render({ retainedEditor } = {}) {
     if (!dialog.isConnected) return;
     const toolbar = el("div", "ui-toolbar browser-bookmark-toolbar");
     addCurrent = button("Bookmark this page", beginCurrent);
@@ -308,8 +336,9 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       transfer.refresh();
       content.append(transfer.limits, transfer.preview);
     }
-    const editor = renderEditor();
-    guard.track(editor);
+    const editor = retainedEditor ?? renderEditor();
+    // Keep the original input nodes and dirty baseline through a read-only refresh.
+    if (!retainedEditor) guard.track(editor);
     if (editor) content.append(editor);
     content.append(filters, location, pages.nav, list);
     renderLocation();
