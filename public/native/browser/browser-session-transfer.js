@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
-import { createSessionSelection } from "./browser-session-selection.js";
+import { createSessionSelection, sessionGroupLabels } from "./browser-session-selection.js";
+import { groupBrowserTabs } from "./browser-tab-order.js";
 
 export function showSessionTransfer({ state, request, restored, onClose }) {
   const make = (tag, text) => {
@@ -21,6 +22,8 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   const status = make("p");
   status.setAttribute("role", "status");
   const preview = make("section");
+  preview.tabIndex = -1;
+  preview.setAttribute("aria-label", t("Tabs to add"));
   const actions = make("footer");
   const close = btn("Close", () => dialog.close());
   actions.append(close);
@@ -29,7 +32,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   const profile = make("p");
   profile.textContent = `${t("Target browser profile")} · ${state.profileName || state.profileId}`;
   const fieldset = make("fieldset");
-  async function run(work) {
+  async function run(work, trigger) {
     if (busy) return;
     busy = true;
     fieldset.disabled = true;
@@ -41,6 +44,11 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     } finally {
       busy = false;
       fieldset.disabled = false;
+      if (dialog.open) {
+        const focus = review ? preview : trigger;
+        focus.focus({ preventScroll: true });
+        (status.textContent ? status : focus).scrollIntoView?.({ block: "nearest" });
+      }
     }
   }
   async function discard() {
@@ -48,6 +56,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     review = null;
     preview.replaceChildren();
     actions.replaceChildren(close);
+    if (old && dialog.open) fieldset.prepend(selected.list, selected.selection, save);
     if (old) await request({ kind: "cancel", reviewId: old.reviewId });
   }
   const save = btn("Save selected tabs", () =>
@@ -64,7 +73,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         const message = result.downloadStarted ? t("Session download requested") : t("Tabs saved");
         status.textContent = `${message} · ${result.saved} / ${ids.length}`;
       }
-    }),
+    }, save),
   );
   const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });
   const choose = btn("Review session file", () =>
@@ -79,9 +88,19 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       profile.textContent = `${t("Target browser profile")} · ${result.profile}`;
       review = result;
       const urls = make("ol");
-      for (const tab of review.tabs) {
+      const ordered = groupBrowserTabs(review.tabs);
+      const labels = sessionGroupLabels(ordered);
+      for (const tab of ordered) {
         const li = make("li");
-        li.textContent = tab.url;
+        if (tab.group?.name) {
+          const group = make("bdi");
+          group.textContent = labels.get(tab.group.id);
+          li.append(group);
+        }
+        const address = make("bdi");
+        address.dir = "ltr";
+        address.textContent = tab.url;
+        li.append(address);
         urls.append(li);
       }
       const hint = make("p");
@@ -103,21 +122,26 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       const apply = btn("Add tabs to this profile", () =>
         run(async () => {
           const added = review.tabs;
-          const session = await request({
-            kind: "apply",
-            confirmed: true,
-            reviewId: review.reviewId,
-          });
+          let session;
+          try {
+            session = await request({ kind: "apply", confirmed: true, reviewId: review.reviewId });
+          } catch (error) {
+            await discard().catch(() => {});
+            throw error;
+          }
           review = null;
           restored(session, added);
           dialog.close();
-        }),
+        }, choose),
       );
       apply.classList.add("ui-button--primary");
       apply.disabled = !review.tabs.length;
-      preview.append(profile, urls, hint);
+      selected.list.remove();
+      selected.selection.remove();
+      save.remove();
+      preview.append(profile, hint, urls);
       actions.append(apply);
-    }),
+    }, choose),
   );
   fieldset.append(
     selected.list,

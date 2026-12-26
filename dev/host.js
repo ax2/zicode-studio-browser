@@ -56,14 +56,14 @@ export function createHost(library, render, report, { zh = true } = {}) {
       page: { title: new URL(page.url).hostname, url: page.url, truncated: false, ...content },
     };
   }
-  let exchange;
+  let exchange, exchangeTarget;
   async function control(req) {
     const { kind, tab } = req;
     switch (kind) {
       case "sessionTransfer": {
         const { createSessionTransfer } = await import("./session-transfer.js");
         exchange ??= createSessionTransfer(library);
-        return exchange(req.request);
+        return exchange(req.request, exchangeTarget);
       }
       case "status": return { surfaceRevision: 0, tabs: [] };
       case "fullscreen": return req.enabled === undefined ? { fullscreen: false } : unsupported();
@@ -106,6 +106,7 @@ export function createHost(library, render, report, { zh = true } = {}) {
         case "browser_read_article": return readSample(args, true);
         case "browser_get_state": {
           const state = await library({ kind: "state" });
+          exchangeTarget = { profileId: state.profileId, revision: state.session.revision };
           if (!state.session.revision && !state.session.tabs.length) {
             const id = crypto.randomUUID();
             state.session.tabs.push({ id, url: "about:blank", title: "Studio" });

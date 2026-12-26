@@ -1,6 +1,23 @@
 import { t } from "../studio-browser-sdk.js";
 import { sessionAddress } from "./browser-session-address.js";
 
+// Files can contain separate groups with the same name. Number only collisions,
+// using the group's first occurrence so buttons and rows refer to the same set.
+export function sessionGroupLabels(tabs) {
+  const byName = new Map();
+  for (const { group } of tabs) {
+    if (!group) continue;
+    if (!byName.has(group.name)) byName.set(group.name, new Set());
+    byName.get(group.name).add(group.id);
+  }
+  const labels = new Map();
+  for (const [name, ids] of byName) {
+    let n = 0;
+    for (const id of ids) labels.set(id, ids.size === 1 ? name : `${name} (${++n}/${ids.size})`);
+  }
+  return labels;
+}
+
 export function createSessionSelection({ tabs, make, btn, save }) {
   const list = make("fieldset");
   list.append(make("legend", "Tabs to export"));
@@ -10,6 +27,7 @@ export function createSessionSelection({ tabs, make, btn, save }) {
   count.setAttribute("aria-live", "polite");
   const choices = [];
   const groups = new Set();
+  const labels = sessionGroupLabels(tabs);
   const ids = () => choices.filter(choice => choice.input.checked).map(choice => choice.id);
   function update() {
     const selected = ids().length;
@@ -33,7 +51,7 @@ export function createSessionSelection({ tabs, make, btn, save }) {
     const group = tab.group;
     if (group && !groups.has(group.id)) {
       const button = btn("", () => choose(choice => choice.groupId === group.id));
-      button.textContent = group.name;
+      button.textContent = labels.get(group.id);
       groups.add(group.id);
       selection.append(button);
     }
@@ -45,7 +63,7 @@ export function createSessionSelection({ tabs, make, btn, save }) {
     const title = make("span");
     // Some pages fall back to their full address as the tab title.
     const name = tab.title && tab.title !== tab.url && !/^https?:\/\//i.test(tab.title) ? tab.title : "";
-    title.textContent = [String(index + 1), group?.name, name].filter(Boolean).join(" · ");
+    title.textContent = [String(index + 1), labels.get(group?.id), name].filter(Boolean).join(" · ");
     const address = make("bdi");
     address.dir = "ltr";
     address.textContent = url;

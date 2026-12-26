@@ -61,5 +61,7 @@
 .browser-session-transfer :is(legend, h2) { margin-block-end: var(--space-2); }
 .browser-session-transfer :is(legend, h2 + p, .browser-session-counts) { color: var(--text-secondary); }
 .browser-session-transfer .browser-session-counts { margin-block-start: var(--space-3); }
-.browser-session-counts span { white-space: nowrap; }
+.browser-session-counts span { max-width: 100%; }
+.browser-session-transfer li + li { margin-block-start: var(--space-1); }
+.browser-session-transfer li > bdi + bdi { display: block; color: var(--text-secondary); }
 .browser-session-transfer footer { justify-content: flex-end; margin-block-start: var(--space-2); }
