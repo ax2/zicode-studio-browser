@@ -99,7 +99,7 @@ function createCustomSearch({ save, report }) {
   };
 }
 
-export function createBrowserSearchSettings({ save, saveTemplate, report }) {
+export function createBrowserSearchSettings({ save, saveTemplate, report, clearError }) {
   const element = document.createElement("div");
   element.className = "browser-search-preferences";
   const label = document.createElement("label");
@@ -115,13 +115,19 @@ export function createBrowserSearchSettings({ save, saveTemplate, report }) {
     select.append(option);
   }
   let current = "bing";
+  let failure = "";
   select.addEventListener("change", async () => {
     select.disabled = true;
     try {
       const saved = await save(select.value);
       if (!searchProviders.some(([id]) => id === saved)) throw new Error("Invalid provider response");
       current = saved;
-    } catch { report(t("Search engine could not be saved. Your previous choice was kept.")); }
+      if (failure) clearError?.(failure);
+      failure = "";
+    } catch {
+      failure = t("Search engine could not be saved. Your previous choice was kept.");
+      report(failure);
+    }
     finally { select.value = current; select.disabled = false; }
   });
   label.append(select);

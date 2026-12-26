@@ -7,10 +7,17 @@ it("waits for loading and saves only after a deliberate selection", async () => 
   select.value = "google"; select.dispatchEvent(new Event("change")); expect(select.disabled).toBe(true);
   await vi.waitFor(() => expect(select.disabled).toBe(false)); expect(settings.value()).toBe("google"); expect(save).toHaveBeenCalledWith("google");
 });
-it("restores the previous provider when saving fails", async () => {
-  const report = vi.fn(); const settings = createBrowserSearchSettings({ save: async () => { throw new Error("disk error"); }, report });
+it("restores the previous provider on failure and clears only its own error on retry", async () => {
+  const save = vi.fn().mockRejectedValueOnce(new Error("disk error")).mockResolvedValue("bing");
+  const report = vi.fn(), clearError = vi.fn();
+  const settings = createBrowserSearchSettings({ save, report, clearError });
   settings.initialize("duckDuckGo"); const select = settings.element.querySelector("select"); select.value = "bing"; select.dispatchEvent(new Event("change"));
   await vi.waitFor(() => expect(select.disabled).toBe(false)); expect(select.value).toBe("duckDuckGo"); expect(settings.value()).toBe("duckDuckGo"); expect(report).toHaveBeenCalledOnce();
+  expect(clearError).not.toHaveBeenCalled();
+  select.value = "bing";
+  select.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(settings.value()).toBe("bing"));
+  expect(clearError).toHaveBeenCalledWith(report.mock.calls[0][0]);
 });
 
 it("previews the encoded address without saving and preserves the previous template on cancel or failure", async () => {

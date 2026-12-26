@@ -1179,6 +1179,7 @@ export function setupBrowserApp(options = {}) {
       save: engine => invoke("browser_set_search_engine", { engine }),
       saveTemplate: template => invoke("browser_set_custom_search_template", { template }),
       report,
+      clearError: message => { if (message && statusMessage === message) setStatus(""); },
     });
     let exportingPage = false;
     const exportPage = (kind, success, pending) => {

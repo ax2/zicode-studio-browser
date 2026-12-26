@@ -9,11 +9,16 @@ export async function native(request) {
 }
 
 export function memory() {
+  const preferences = {};
   let session = { revision: 0, tabs: [], activeTab: null, closedTabs: [] };
   let bookmarks = { revision: 0, folders: [], bookmarks: [] };
   let entries = [], latestId = 0;
   return async ({ kind, request, ...args }) => {
-    if (kind === "state") return structuredClone({ profileId: "sandbox", session });
+    if (kind === "state") return structuredClone({ profileId: "sandbox", session, ...preferences });
+    if (kind === "setSearchEngine") {
+      const { setPreference } = await import("./preferences.js");
+      return setPreference(preferences, kind, args);
+    }
     if (kind === "save") {
       if (args.expectedRevision !== session.revision) throw Error("stale_session");
       const live = new Set(args.tabs.map(tab => tab.id));

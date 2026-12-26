@@ -34,6 +34,9 @@ try {
   await session(async call => {
     assert.equal(await call(save,"https://example.invalid"),403);
     assert.equal((await call({kind:"state",path:"unrelated"})).error,"invalid_request");
+    assert.equal((await call({kind:"state"})).data.searchEngine,"bing");
+    assert.equal((await call({kind:"setSearchEngine",engine:"duckDuckGo"})).data,"duckDuckGo");
+    assert.ok((await call({kind:"setSearchEngine",engine:"unknown"})).error);
     assert.equal((await call(save)).data.revision,1);
     assert.equal((await call(save)).error,"stale_session");
     assert.equal((await call(bookmark)).data.revision,1);
@@ -43,6 +46,7 @@ try {
   });
   await session(async call => {
     assert.deepEqual((await call({kind:"state"})).data.session.tabs,[tab]);
+    assert.equal((await call({kind:"state"})).data.searchEngine,"duckDuckGo");
     assert.equal((await call({kind:"bookmarks",request:{kind:"list"}})).data.bookmarks[0].url,tab.url);
     const page=(await call(history)).data;
     assert.equal(page.entries.length,1);

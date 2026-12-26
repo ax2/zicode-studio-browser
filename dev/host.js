@@ -105,14 +105,14 @@ export function createHost(library, render, report, { zh = true } = {}) {
             state.session.tabs.push({ id, url: "about:blank", title: "Studio" });
             state.session.activeTab = id;
           }
-          return { ...state, ...prefs, private: false, profileName: "Sandbox" };
+          return { ...prefs, ...state, private: false, profileName: "Sandbox" };
         }
         case "browser_save_session": return library({ ...args, kind: "save" });
         case "browser_bookmarks": return library({ kind: "bookmarks", request: args.request });
         case "browser_history": return library({ kind: "history", request: args.request });
         case "browser_set_vertical_tabs": prefs.verticalTabs = args.vertical; return;
         case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
-        case "browser_set_search_engine": prefs.searchEngine = args.engine; return;
+        case "browser_set_search_engine": return library({ kind: "setSearchEngine", engine: args.engine });
         default: return unsupported();
       }
     },
