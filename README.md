@@ -34,6 +34,10 @@ bun run dev --mode native --port 5185 --strictPort
 
 ## 验证与发布
 
+手动验证标签查找时，可将 `https://guides.example/设计/指南` 放入「工作」组。在「浏览器选项 → 查找标签页」输入「工作 指南」，核对组名、原始序号和当前页标记。也可输入百分号编码搜索，选择后仍打开原网址。关闭该页，在「查找已关闭的标签页」用相同条件恢复，序号 1 表示最近关闭的页面。
+
+在搜索框按上下键进入列表。焦点在条目上时，Home 和 End 定位到首尾，Page Up 和 Page Down 翻页，Enter 打开聚焦项。按 Esc 取消。
+
 ```sh
 bun run verify
 bun run test:native
