@@ -46,6 +46,10 @@
 .browser-bookmark-url, .browser-bookmark-path { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .browser-bookmark-toggle svg { width: var(--space-4); height: var(--space-4); }
 @media (max-width: 600px) {
+  .browser-bookmark-row[data-bookmark-id] { row-gap: var(--space-1); }
+  .browser-bookmark-row[data-bookmark-id] > .browser-bookmark-details { display: contents; }
+  .browser-bookmark-row[data-bookmark-id] > .ui-toolbar { grid-area: 1 / 2; }
+  .browser-bookmark-row[data-bookmark-id] :is(.browser-bookmark-url, .browser-bookmark-path) { grid-column: 1 / -1; }
   .browser-bookmark-editor { grid-template-columns: minmax(0, 1fr); }
   .browser-bookmark-filters { grid-template-columns: minmax(0, 1fr) auto; }
   .browser-bookmark-filters input { grid-column: 1 / -1; }

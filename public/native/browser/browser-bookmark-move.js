@@ -1,9 +1,11 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBookmarkFolderIndex, nextBookmarkPosition, orderBookmarkRows } from "./browser-bookmarks-data.js";
 import { createBookmarkPages } from "./browser-bookmark-pages.js";
+import { createBookmarkSearch } from "./browser-bookmark-search.js";
 
 export function showBookmarkMove({ content, library, button, el, folderSelect, save, cancel }) {
   const index = createBookmarkFolderIndex(library.folders);
+  const lookup = createBookmarkSearch();
   const paths = new Map();
   function path(id) {
     if (!paths.has(id)) paths.set(id, index.describe(id));
@@ -54,7 +56,7 @@ export function showBookmarkMove({ content, library, button, el, folderSelect, s
       const source = path(entry.folderId);
       const row = el(preview ? "div" : "label", "browser-bookmark-row");
       const details = el("span", "browser-bookmark-details");
-      const url = el("span", "browser-bookmark-url", entry.url);
+      const url = el("span", "browser-bookmark-url", lookup.address(entry.url));
       url.title = entry.url;
       const location = el("span", "browser-bookmark-path", source);
       location.title = source;
@@ -79,8 +81,7 @@ export function showBookmarkMove({ content, library, button, el, folderSelect, s
   });
   function render(offset = 0) {
     const term = query.value.trim().toLocaleLowerCase();
-    const matches = term ? ordered.filter(entry =>
-      `${entry.title} ${entry.url} ${path(entry.folderId)}`.toLocaleLowerCase().includes(term)) : ordered;
+    const matches = term ? ordered.filter(entry => lookup.matches(entry, term, path(entry.folderId))) : ordered;
     pages.show(matches, offset);
   }
   toggle.addEventListener("click", () => {
