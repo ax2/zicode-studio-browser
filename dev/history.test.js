@@ -1,0 +1,56 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { memory } from "./library.js";
+
+afterEach(() => vi.useRealTimers());
+
+function historyFixture() {
+  const db = memory();
+  const send = request => db({ kind: "history", request });
+  const list = (query = "", extra) => send({ kind: "list", query, ...extra });
+  const visit = (title = "Sample", site = "docs.example") => db({ kind: "visit", title, url: `https://${site}/guide` });
+  return { visit, send, list };
+}
+
+it("reports the latest surviving visit without reusing IDs after a clear", async () => {
+  const { visit, send, list } = historyFixture();
+  const first = await visit(), second = await visit();
+  expect((await list("absent")).latestId).toBe(second);
+  expect((await send({ kind: "remove", id: second })).latestId).toBe(first);
+  expect(await send({ kind: "clear", throughId: first })).toEqual({ entries: [], latestId: 0, nextBefore: null });
+  const newer = await visit();
+  expect(newer).toBeGreaterThan(second);
+  const page = await send({ kind: "clear", throughId: second });
+  expect(page.entries.map(e => e.id)).toEqual([newer]);
+  expect((await send({ kind: "remove", id: newer })).latestId).toBe(0);
+});
+
+it("searches each history field literally and matches the exact hostname", async () => {
+  const { visit, list } = historyFixture();
+  const match = await visit("Saved 100%_!");
+  await visit("saved 100X", "other.docs.example");
+  expect((await list("saved 100")).entries).toHaveLength(2);
+  expect((await list("%_!")).entries.map(e => e.id)).toEqual([match]);
+  expect((await list("100%_! https")).entries).toHaveLength(0);
+  expect((await list("GUIDE", { filters: { host: "DOCS.EXAMPLE" } })).entries.map(e => e.id)).toEqual([match]);
+});
+
+it("counts matches toward a page and applies inclusive local days before the lookahead", async () => {
+  const { visit, list } = historyFixture();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 25, 23, 59));
+  await visit("示例");
+  vi.setSystemTime(new Date(2026, 11, 26, 0, 1));
+  const ids = [];
+  for (let i = 0; i < 53; i++) {
+    ids.unshift(await visit("示例"));
+    await visit("Other");
+  }
+  const filters = { from: "2026-12-26", to: "2026-12-26" };
+  const first = await list("示例", { filters });
+  expect(first.entries.map(e => e.id)).toEqual(ids.slice(0, 50));
+  expect(first.nextBefore).toBe(ids[49]);
+  const last = await list("示例", { filters, before: first.nextBefore });
+  expect(last.entries.map(e => e.id)).toEqual(ids.slice(50));
+  expect(last.nextBefore).toBeNull();
+  expect(last.latestId).toBe(107);
+});
