@@ -44,6 +44,6 @@ dialog::backdrop {background:#13303d47}
 .demo-draft p {color:var(--text-secondary); margin:6px 0 14px}
 .demo-draft textarea {display:block; width:100%; height:50vh; resize:vertical; font:13px/1.6 Consolas, monospace; padding:12px; background:var(--bg-glass)}
 .demo-draft button {display:block; margin:14px 0 0 auto; padding-inline:18px}
-.browser-assistant .ui-toolbar {display:flex; gap:var(--space-2); align-items:center}
+.browser-assistant .ui-toolbar, .browser-bookmarks-dialog .ui-toolbar {display:flex; gap:var(--space-2); align-items:center}
 .browser-assistant .ui-toolbar button {white-space:normal}
 .browser-assistant .hidden {display:none}

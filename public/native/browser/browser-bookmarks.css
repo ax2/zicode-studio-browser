@@ -1,5 +1,5 @@
 .browser-bookmarks-dialog { position: fixed; inset: 0; margin: auto; width: min(92vw, 56rem); max-height: 90vh; overflow: auto; padding: var(--space-4); background: var(--bg-solid); color: var(--text-primary); }
-.browser-bookmarks-content { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.browser-bookmarks-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .browser-bookmark-import { padding: var(--space-3); display: grid; gap: var(--space-2); }
 .browser-bookmark-import[hidden] { display: none; }
 .browser-bookmark-import label { display: grid; gap: var(--space-1); }
@@ -16,6 +16,28 @@
 .browser-bookmark-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
 .browser-bookmark-details { display: grid; min-width: 0; }
 .browser-bookmark-location { flex-wrap: wrap; min-width: 0; }
+.browser-bookmark-pages:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.browser-bookmark-pages span {
+  margin-inline-end: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.browser-bookmark-pages select { max-width: 100%; }
+.browser-bookmark-position { font-variant-numeric: tabular-nums; }
+.browser-bookmark-position-form, .browser-bookmark-position-form label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.browser-bookmark-position-form .ui-toolbar { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .browser-bookmark-pages span { flex-basis: 100%; }
+}
 .browser-bookmark-location .ui-button, .browser-bookmark-row .ui-button, .browser-bookmark-url, .browser-bookmark-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .browser-bookmark-url, .browser-bookmark-path { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .browser-bookmark-toggle svg { width: var(--space-4); height: var(--space-4); }
@@ -36,6 +58,13 @@
 .browser-bookmark-move-filters, .browser-bookmark-move-filters label { display: grid; gap: var(--space-2); min-width: 0; }
 .browser-bookmark-move-filters select { min-width: 0; }
 .browser-bookmark-move-title { overflow-wrap: anywhere; }
+.browser-bookmark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.browser-bookmark-move-summary { margin: 0; overflow-wrap: anywhere; }
 
 .browser-bookmark-window[open] {
   display: grid;
