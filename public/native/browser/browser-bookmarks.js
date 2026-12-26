@@ -1,6 +1,7 @@
 import { t } from "../studio-browser-sdk.js";
 import { showBookmarkOrder } from "./browser-bookmark-order.js";
 import { createBookmarkPages } from "./browser-bookmark-pages.js";
+import { currentBookmarks, showBookmarkCopies } from "./browser-bookmark-copies.js";
 import { createBookmarkSearch } from "./browser-bookmark-search.js";
 import { showBookmarkMove } from "./browser-bookmark-move.js";
 import { createBookmarkDraftGuard } from "./browser-bookmark-draft.js";
@@ -12,7 +13,7 @@ import { bookmarkUrlKey, createBookmarkFolderIndex, folderOptions, nextBookmarkP
 export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkWindow, editCurrent = false, editShortcut = false, onOpen, onClose }) {
   let library = { revision: 0, folders: [], bookmarks: [] }, editing = null, filter = "*", query = "", busy = false;
   let view = "original", listStart = 0;
-  let currentPage = current, addCurrent, hasConfirmedWrite = false;
+  let currentPage = current, addCurrent, cancelChoice, hasConfirmedWrite = false;
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const dialog = el("dialog", "browser-bookmarks-dialog ui-panel"); dialog.setAttribute("aria-label", t("Bookmarks"));
   const guard = createBookmarkDraftGuard(dialog);
@@ -22,6 +23,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     return false;
   };
   const requestClose = async () => {
+    if (cancelChoice) return cancelChoice();
     if (!guard.dirty() || await dialog.canCloseBookmarkDraft()) dialog.close();
   };
   dialog.addEventListener("cancel", event => { event.preventDefault(); void requestClose(); });
@@ -55,14 +57,37 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
   const transfer = createBookmarkTransfer({ invoke, getLibrary: () => library, save, isOpen: () => dialog.open, run, report: text => { message.textContent = text; } });
   const newBookmark = () => ({ kind: "bookmark", id: null, title: "", url: "https://", folderId: filter === "*" ? null : filter || null });
   const canBookmarkCurrent = () => Boolean(currentPage) && (currentSource?.isCurrent() ?? true);
-  const beginCurrent = (shortcut = false) => {
+  const editorField = () => content.querySelector(".browser-bookmark-editor input") ?? content.querySelector('input[type="search"]');
+  const beginCurrent = (shortcut = false, initial = false) => {
     if (!canBookmarkCurrent()) {
       if (addCurrent) addCurrent.disabled = true;
       return;
     }
-    const found = library.bookmarks.find(item => item.url === currentPage.url);
-    const draft = found ? { ...found, kind: "bookmark" } : { ...newBookmark(), title: currentPage.title || currentPage.url, url: currentPage.url };
-    return beginEdit(shortcut ? { ...draft, shortcut: true } : draft, canBookmarkCurrent);
+    const edit = found => {
+      const draft = found ? { ...found, kind: "bookmark" } : { ...newBookmark(), title: currentPage.title || currentPage.url, url: currentPage.url };
+      return beginEdit(shortcut ? { ...draft, shortcut: true } : draft, canBookmarkCurrent);
+    };
+    const matches = currentBookmarks(library.bookmarks, currentPage);
+    if (matches.length <= 1) return edit(matches[0]);
+    cancelChoice = showBookmarkCopies({
+      matches, folders: library.folders, url: currentPage.url, content, heading, close, el,
+      onPick(item) {
+        cancelChoice = null;
+        if (!dialog.open) return;
+        const current = canBookmarkCurrent();
+        if (!item || !current) {
+          if (initial) dialog.close();
+          else {
+            addCurrent.disabled = !current;
+            (current ? addCurrent : editorField())?.focus();
+          }
+          return;
+        }
+        void run(() => edit(item)).then(() => {
+          if (dialog.open && editing?.id === item.id) editorField()?.focus();
+        });
+      },
+    });
   };
   function folderSelect(label, value, excludedId = null, all = false) {
     const select = el("select", "ui-select"); select.setAttribute("aria-label", t(label));
@@ -285,7 +310,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       library = saved;
       message.textContent = "";
       if (editShortcut && !current) await beginEdit({ ...newBookmark(), shortcut: true });
-      else if ((editShortcut || editCurrent) && canBookmarkCurrent()) await beginCurrent(editShortcut);
+      else if ((editShortcut || editCurrent) && canBookmarkCurrent()) await beginCurrent(editShortcut, true);
       else render();
       loaded = true;
     });
@@ -297,8 +322,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       if (!retry.isConnected) content.append(retry);
       if (restore) retry.focus({ preventScroll: true });
     } else if (restore) {
-      (content.querySelector(".browser-bookmark-editor input") ?? content.querySelector('input[type="search"]'))
-        ?.focus({ preventScroll: true });
+      editorField()?.focus({ preventScroll: true });
     }
   }
   dialog.append(header, content, message);
