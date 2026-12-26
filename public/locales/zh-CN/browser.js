@@ -19,6 +19,7 @@ export default {
   "Review session file": "选择并预览会话文件",
   "Tabs saved": "已保存标签",
   "Select tabs to export": "请选择要导出的标签",
+  "No web tabs to export in this window.": "当前窗口没有可导出的网页。",
   "Save selected tabs": "保存选中的标签",
   "Target browser profile": "恢复到浏览器配置",
   "Select this window": "全选当前窗口",

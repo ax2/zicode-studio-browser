@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { createSessionSelection } from "./browser-session-selection.js";
 
 export function showSessionTransfer({ state, request, restored, onClose }) {
   const make = (tag, text) => {
@@ -10,43 +11,12 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   dialog.className = "browser-tab-search-dialog browser-profile-backup browser-session-transfer ui-panel";
   dialog.setAttribute("aria-label", t("Exchange saved tabs"));
   const heading = make("h2", "Exchange saved tabs");
-  const list = make("fieldset");
-  list.append(make("legend", "Tabs to export"));
-  const choices = [];
-  const groupButtons = new Map();
-  const selection = make("div");
   function btn(text, handler) {
     const b = make("button", text);
     b.type = "button";
     b.className = "ui-button";
     b.onclick = handler;
     return b;
-  }
-  selection.append(
-    btn("Select this window", () =>
-      choices.forEach(({ input }) => {
-        input.checked = true;
-      }),
-    ),
-  );
-  for (const tab of state.session.tabs) {
-    if (!tab.url.startsWith("https://") && !tab.url.startsWith("http://")) continue;
-    if (tab.group && !groupButtons.has(tab.group.id)) {
-      const b = btn("", () =>
-        choices.forEach((c) => {
-          c.input.checked = c.tab.group?.id === tab.group.id;
-        }),
-      );
-      b.textContent = tab.group.name;
-      groupButtons.set(tab.group.id, b);
-      selection.append(b);
-    }
-    const label = make("label");
-    const input = make("input");
-    input.type = "checkbox";
-    label.append(input, document.createTextNode(tab.title || tab.url.split(/[?#]/)[0]));
-    list.append(label);
-    choices.push({ tab, input });
   }
   const status = make("p");
   status.setAttribute("role", "status");
@@ -82,7 +52,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   }
   const save = btn("Save selected tabs", () =>
     run(async () => {
-      const ids = choices.filter((c) => c.input.checked).map((c) => c.tab.id);
+      const ids = selected.ids();
       if (!ids.length) throw Error("Select tabs to export");
       const result = await request({
         kind: "export",
@@ -93,6 +63,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       if (result) status.textContent = `${t("Tabs saved")} · ${result.saved} / ${ids.length}`;
     }),
   );
+  const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });
   const choose = btn("Review session file", () =>
     run(async () => {
       await discard();
@@ -146,8 +117,8 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     }),
   );
   fieldset.append(
-    list,
-    selection,
+    selected.list,
+    selected.selection,
     save,
     choose,
     preview,

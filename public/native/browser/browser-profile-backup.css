@@ -12,7 +12,7 @@
   padding: 0;
   border: 0;
 }
-.browser-session-transfer :is(fieldset, fieldset > div, footer, .browser-session-counts) {
+.browser-session-transfer :where(fieldset, fieldset > div, footer, .browser-session-counts) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
@@ -20,18 +20,30 @@
 .browser-session-transfer > fieldset { margin-block-start: var(--space-4); }
 .browser-session-transfer :is(fieldset fieldset, section, footer) { width: 100%; }
 .browser-session-transfer fieldset fieldset {
-  max-height: 22vh;
+  max-height: 32vh;
   overflow: auto;
   flex-direction: column;
   flex-wrap: nowrap;
+  gap: var(--space-1);
 }
 .browser-session-transfer label {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-height: var(--control-height-sm);
   gap: var(--space-2);
   overflow-wrap: anywhere;
+  flex-shrink: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius);
+  cursor: pointer;
 }
+.browser-session-tab { display: grid; min-width: 0; }
+.browser-session-tab bdi { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-session-transfer label:hover { background: var(--bg-glass-hover); }
+.browser-session-transfer label:has(input:checked) { background: var(--bg-glass-active); }
+.browser-session-selection { width: 100%; align-items: center; }
+.browser-session-selection > span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-session-transfer .ui-button { height: auto; white-space: normal; overflow-wrap: anywhere; }
 .browser-session-transfer input[type="checkbox"] { width: 1rem; height: 1rem; flex-shrink: 0; }
 .browser-session-transfer section:not(:empty) {
   margin-block-start: var(--space-2);
