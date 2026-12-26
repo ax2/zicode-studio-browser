@@ -1,5 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
-import { bookmarkUrlKey, folderOptions, nextBookmarkPosition } from "./browser-bookmarks-data.js";
+import { bookmarkNameError, bookmarkUrlKey, folderOptions, nextBookmarkPosition } from "./browser-bookmarks-data.js";
 
 function reviewDuplicates(imported, library) {
   const saved = new Set(library.bookmarks.map(bookmarkUrlKey));
@@ -62,10 +62,15 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
     const title = document.createElement("input");
     title.className = "ui-input";
     title.value = t("Imported bookmarks");
-    title.maxLength = 256;
     title.required = true;
     label.append(title);
-    title.addEventListener("input", () => title.setCustomValidity(""));
+    const nameWarning = document.createElement("div");
+    nameWarning.setAttribute("role", "alert");
+    nameWarning.hidden = true;
+    title.addEventListener("input", () => {
+      title.removeAttribute("aria-invalid");
+      nameWarning.hidden = true;
+    });
 
     let reviewedRevision;
     let analysis;
@@ -81,7 +86,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
       summary.textContent = t("Import {bookmarks} bookmarks and {folders} folders into a new folder.")
         .replace("{bookmarks}", String(selected.length)).replace("{folders}", String(result.folders.length));
       duplicates.textContent = skip.checked
-        ? t("Skipping {count} links ({saved} already bookmarked, {file} repeated in this file).")
+        ? t("Duplicates to skip: {count} ({saved} already bookmarked, {file} repeated in this file).")
           .replace("{count}", String(withinFile + alreadySaved))
           .replace("{saved}", String(alreadySaved)).replace("{file}", String(withinFile))
         : t("Duplicate links to keep: {count}.").replace("{count}", String(withinFile + alreadySaved));
@@ -92,9 +97,11 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
     const review = { refresh };
     const confirm = button("Import bookmarks", async () => {
       if (pending !== review || !isOpen()) return;
-      if (!title.value.trim()) {
-        title.setCustomValidity(t("Enter a folder name"));
-        title.reportValidity();
+      const nameError = bookmarkNameError(title.value.trim(), true);
+      if (nameError) {
+        title.setAttribute("aria-invalid", "true");
+        nameWarning.textContent = nameError;
+        nameWarning.hidden = false;
         return;
       }
       const current = getLibrary();
@@ -118,7 +125,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
 
     refresh();
     pending = review;
-    preview.replaceChildren(summary, option, duplicates, skipped, label, actions);
+    preview.replaceChildren(summary, option, duplicates, skipped, label, nameWarning, actions);
     preview.hidden = false;
   }
 
@@ -141,7 +148,8 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
       const result = await invoke("browser_bookmark_file", { request: { ...request, expectedRevision } });
       if (!result || !isOpen()) return;
       clear();
-      report(t("Bookmarks exported to {name}").replace("{name}", result.name));
+      const message = result.downloadStarted ? t("Download requested for {name}") : t("Bookmarks exported to {name}");
+      report(message.replace("{name}", result.name));
     };
     if (!library.folders.length) return exportFile({ kind: "export" });
 
@@ -174,7 +182,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
         input.disabled = inherited.has(id);
       }
       const count = library.bookmarks.filter(link => included.has(link.folderId)).length;
-      summary.textContent = t("Selection includes {folders} folders and {links} bookmarks.")
+      summary.textContent = t("Selected folders: {folders}. Bookmarks: {links}.")
         .replace("{folders}", String(included.size)).replace("{links}", String(count));
       confirm.disabled = !selected.size;
       all.disabled = !!selected.size;
