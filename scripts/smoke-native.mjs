@@ -40,6 +40,8 @@ try {
     assert.ok((await call({kind:"setSearchEngine",engine:"unknown"})).error);
     assert.equal((await call({kind:"setCustomSearchTemplate",template})).data,template);
     assert.ok((await call({kind:"setCustomSearchTemplate",template:"bad"})).error);
+    assert.equal((await call({kind:"setVerticalTabs",vertical:true})).data,true);
+    assert.equal((await call({kind:"setVerticalTabs",vertical:"false"})).error,"invalid_request");
     assert.equal((await call(save)).data.revision,1);
     assert.equal((await call(save)).error,"stale_session");
     assert.equal((await call(bookmark)).data.revision,1);
@@ -52,6 +54,8 @@ try {
     assert.deepEqual(state.session.tabs,[tab]);
     assert.equal(state.searchEngine,"duckDuckGo");
     assert.equal(state.customSearchTemplate,template);
+    assert.equal(state.verticalTabs,true);
+    assert.equal((await call({kind:"setVerticalTabs",vertical:false})).data,false);
     assert.equal((await call({kind:"removeCustomSearchTemplate"})).data,null);
     assert.equal((await call({kind:"bookmarks",request:{kind:"list"}})).data.bookmarks[0].url,tab.url);
     const page=(await call(history)).data;
@@ -74,7 +78,10 @@ try {
     const [older, latest] = session.closedTabs;
     assert.equal(older.tab.url, tab.url);
     assert.equal(latest.tab.url, "https://studio.example/second");
-    assert.equal((await call({kind:"state"})).data.customSearchTemplate,null);
+    const after = (await call({kind:"state"})).data;
+    assert.equal(after.customSearchTemplate,null);
+    assert.equal(after.verticalTabs,false);
+    assert.equal(after.searchEngine,"duckDuckGo");
     const restored = (await call({ ...save, expectedRevision: session.revision })).data;
     assert.deepEqual(restored.tabs, [tab]);
     assert.deepEqual(restored.closedTabs, [latest]);
@@ -88,7 +95,7 @@ try {
     const closed = (await call({ kind: "save", expectedRevision: opened.revision, tabs: [], activeTab: null })).data;
     assert.deepEqual(closed.closedTabs, batch.slice(2).map((tab, i) => ({ tab, index: i + 2 })));
   });
-  console.log("Verified selective closed-tab recovery across restarts, bookmark and history persistence, stale writes and origin isolation.");
+  console.log("Verified selective closed-tab recovery, search settings and tab layout across restarts, bookmark and history persistence, stale writes and origin isolation.");
 } finally {
   rmSync(directory,{recursive:true,force:true});
 }

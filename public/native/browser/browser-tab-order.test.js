@@ -33,7 +33,10 @@ async function mount({ reject = () => false, verticalTabs = false, refuseLayout 
   const invoke = async (name, args) => {
     calls.push({ name, args });
     if (name === "browser_get_state") return { startupMode: "browser", verticalTabs, session: structuredClone(session) };
-    if (name === "browser_set_vertical_tabs" && refuseLayout) throw Error("Layout storage unavailable");
+    if (name === "browser_set_vertical_tabs" && refuseLayout) {
+      refuseLayout = false;
+      throw Error("Layout storage unavailable");
+    }
     if (name === "browser_control" && args.request.kind === "status") return { surfaceRevision: 0, tabs: [] };
     if (name === "browser_save_session") {
       if (reject()) throw Error("Order storage unavailable");
@@ -70,7 +73,7 @@ it("uses the bottom half of a vertical tab for a drop even at the left edge", as
   await waitFor(() => expect(h.saved().tabs.map(t => t.id)).toEqual([tab(2).id, tab(3).id, tab(1).id]));
   expect(h.saved().activeTab).toBe(tab(2).id);
 });
-it("keeps the horizontal strip and original tabs if saving the preference fails", async () => {
+it("keeps the layout on failure and clears its inline and footer error on retry", async () => {
   const h = await mount({ refuseLayout: true });
   const input = h.root.querySelector(".browser-options-panel input[type=checkbox]");
   fireEvent.click(input);
@@ -78,6 +81,15 @@ it("keeps the horizontal strip and original tabs if saving the preference fails"
   expect(input.checked).toBe(false);
   expect(h.root.querySelector('[role="tablist"]').getAttribute("aria-orientation")).toBe("horizontal");
   expect(h.saved().tabs).toEqual([tab(1), tab(2), tab(3)]);
+  const notice = document.getElementById(input.getAttribute("aria-describedby"));
+  expect(notice.textContent).toBe("Layout storage unavailable");
+  expect(notice.hidden).toBe(false);
+  fireEvent.click(input);
+  await waitFor(() => expect(h.root.querySelector('[role="tablist"]').getAttribute("aria-orientation")).toBe("vertical"));
+  expect(notice.hidden).toBe(true);
+  expect(input.hasAttribute("aria-describedby")).toBe(false);
+  expect(h.root.querySelector('[role="status"]').textContent).not.toContain("Layout storage unavailable");
+  expect(h.calls.filter(call => call.name === "browser_save_session")).toHaveLength(0);
 });
 it("moves both directions and ignores absent targets, out-of-range steps and adjacent no-ops", () => {
   const tabs = [tab(1), tab(2), tab(3)];

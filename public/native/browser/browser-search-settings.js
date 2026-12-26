@@ -1,19 +1,8 @@
 import { t } from "../studio-browser-sdk.js";
 import { formatBrowserSearchTemplate, searchProviders } from "./browser-address.js";
-
-function createSaveNotice({ report, clearError }) {
-  let failure = "";
-  return {
-    failed(message) { failure = message; report(message); },
-    saved() {
-      if (failure) clearError?.(failure);
-      failure = "";
-    },
-  };
-}
+import { createPreferenceNotice } from "./browser-preference-notice.js";
 
 function createCustomSearch({ save, report, clearError }) {
-  const notice = createSaveNotice({ report, clearError });
   const element = document.createElement("details");
   element.className = "browser-custom-search";
   const summary = document.createElement("summary");
@@ -51,7 +40,8 @@ function createCustomSearch({ save, report, clearError }) {
   const apply = button("Save custom search");
   const remove = button("Remove custom search");
   const cancel = button("Cancel");
-  editor.append(label, hint, preview, actions);
+  const notice = createPreferenceNotice({ controls: [input, apply, remove], report, clearError });
+  editor.append(label, hint, preview, notice.element, actions);
   element.append(summary, editor);
 
   let current = null;
@@ -81,6 +71,7 @@ function createCustomSearch({ save, report, clearError }) {
   cancel.addEventListener("click", closeEditor);
 
   async function persist(template) {
+    const focused = document.activeElement;
     pending = true;
     const commit = ++generation;
     render();
@@ -91,12 +82,18 @@ function createCustomSearch({ save, report, clearError }) {
       }
       if (commit !== generation) return;
       current = saved;
-      notice.saved();
+      notice.clear();
       closeEditor();
     } catch {
       if (commit === generation) notice.failed(t("Custom search could not be saved. Your previous choice was kept."));
     } finally {
-      if (commit === generation) { pending = false; render(); }
+      if (commit === generation) {
+        pending = false;
+        render();
+        if (element.open && editor.contains(focused) && document.activeElement === document.body) {
+          focused.focus({ preventScroll: true });
+        }
+      }
     }
   }
   apply.addEventListener("click", () => { if (!apply.disabled) void persist(input.value.trim()); });
@@ -114,6 +111,7 @@ function createCustomSearch({ save, report, clearError }) {
       generation++;
       pending = false;
       ready = true;
+      notice.clear();
       current = formatBrowserSearchTemplate(value, "preview") ? value : null;
       reset();
     },
@@ -136,20 +134,30 @@ export function createBrowserSearchSettings({ save, saveTemplate, report, clearE
     select.append(option);
   }
   let current = "bing";
-  const notice = createSaveNotice({ report, clearError });
+  const notice = createPreferenceNotice({ controls: [select], report, clearError });
+  let generation = 0;
   select.addEventListener("change", async () => {
+    const commit = ++generation;
+    const focused = document.activeElement === select;
     select.disabled = true;
     try {
       const saved = await save(select.value);
+      if (commit !== generation) return;
       if (!searchProviders.some(([id]) => id === saved)) throw new Error("Invalid provider response");
       current = saved;
-      notice.saved();
+      notice.clear();
     } catch {
-      notice.failed(t("Search engine could not be saved. Your previous choice was kept."));
-    } finally { select.value = current; select.disabled = false; }
+      if (commit === generation) notice.failed(t("Search engine could not be saved. Your previous choice was kept."));
+    } finally {
+      if (commit === generation) {
+        select.value = current;
+        select.disabled = false;
+        if (focused && document.activeElement === document.body) select.focus({ preventScroll: true });
+      }
+    }
   });
   label.append(select);
-  element.append(label);
+  element.append(label, notice.element);
   const custom = saveTemplate ? createCustomSearch({ save: saveTemplate, report, clearError }) : null;
   if (custom) element.append(custom.element);
   return {
@@ -157,6 +165,8 @@ export function createBrowserSearchSettings({ save, saveTemplate, report, clearE
     value: () => current,
     template: () => custom?.value() ?? null,
     initialize(value = "bing", template = null) {
+      generation++;
+      notice.clear();
       current = searchProviders.some(([id]) => id === value) ? value : "bing";
       select.value = current;
       select.disabled = false;

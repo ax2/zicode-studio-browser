@@ -14,10 +14,32 @@ it("restores the previous provider on failure and clears only its own error on r
   settings.initialize("duckDuckGo"); const select = settings.element.querySelector("select"); select.value = "bing"; select.dispatchEvent(new Event("change"));
   await vi.waitFor(() => expect(select.disabled).toBe(false)); expect(select.value).toBe("duckDuckGo"); expect(settings.value()).toBe("duckDuckGo"); expect(report).toHaveBeenCalledOnce();
   expect(clearError).not.toHaveBeenCalled();
+  const error = settings.element.querySelector(".browser-preference-error");
+  expect(select.getAttribute("aria-describedby")).toBe(error.id);
+  expect(error.textContent).toBe(report.mock.calls[0][0]);
   select.value = "bing";
   select.dispatchEvent(new Event("change"));
   await vi.waitFor(() => expect(settings.value()).toBe("bing"));
   expect(clearError).toHaveBeenCalledWith(report.mock.calls[0][0]);
+  expect(error.hidden).toBe(true);
+  expect(select.hasAttribute("aria-describedby")).toBe(false);
+});
+
+it("ignores a pending provider result after settings have been reloaded", async () => {
+  let complete;
+  const save = () => new Promise(resolve => { complete = resolve; });
+  const report = vi.fn();
+  const settings = createBrowserSearchSettings({ save, report });
+  settings.initialize();
+  const select = settings.element.querySelector("select");
+  select.value = "google";
+  select.dispatchEvent(new Event("change"));
+  settings.initialize("baidu");
+  complete("google");
+  await Promise.resolve();
+  expect(settings.value()).toBe("baidu");
+  expect(select.value).toBe("baidu");
+  expect(report).not.toHaveBeenCalled();
 });
 
 it("previews the encoded address without saving and preserves the previous template on cancel or failure", async () => {

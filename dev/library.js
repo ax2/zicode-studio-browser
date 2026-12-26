@@ -15,7 +15,7 @@ export function memory() {
   let entries = [], latestId = 0;
   return async ({ kind, request, ...args }) => {
     if (kind === "state") return structuredClone({ profileId: "sandbox", session, ...preferences });
-    if (["setSearchEngine", "setCustomSearchTemplate", "removeCustomSearchTemplate"].includes(kind)) {
+    if (["setSearchEngine", "setCustomSearchTemplate", "removeCustomSearchTemplate", "setVerticalTabs"].includes(kind)) {
       const { setPreference } = await import("./preferences.js");
       return setPreference(preferences, kind, args);
     }

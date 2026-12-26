@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 pub(super) struct Preferences {
     search_engine: String,
     custom_search_template: Option<String>,
+    vertical_tabs: bool,
 }
 
 fn valid_engine(engine: &str) -> bool {
@@ -78,6 +79,7 @@ pub(super) fn load(db: &Connection, owner: &str) -> Result<Preferences, String> 
             .unwrap_or_else(|| "bing".into()),
         custom_search_template: read(db, owner, "customSearchTemplate")?
             .filter(|value| valid_template(value)),
+        vertical_tabs: read(db, owner, "verticalTabs")?.as_deref() == Some("true"),
     })
 }
 
@@ -108,6 +110,16 @@ pub(super) fn remove_template(db: &Connection, owner: &str) -> Result<Value, Str
     )
     .map_err(|e| e.to_string())?;
     Ok(Value::Null)
+}
+
+pub(super) fn set_vertical(db: &Connection, owner: &str, vertical: bool) -> Result<Value, String> {
+    write(
+        db,
+        owner,
+        "verticalTabs",
+        if vertical { "true" } else { "false" },
+    )?;
+    Ok(Value::Bool(vertical))
 }
 
 #[cfg(test)]

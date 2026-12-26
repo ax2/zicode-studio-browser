@@ -52,6 +52,9 @@ enum Request {
         template: String,
     },
     RemoveCustomSearchTemplate {},
+    SetVerticalTabs {
+        vertical: bool,
+    },
     Save {
         #[serde(rename = "expectedRevision")]
         expected_revision: i64,
@@ -111,6 +114,9 @@ impl Store {
                 preferences::set_template(&self.0, OWNER, template)?
             }
             Request::RemoveCustomSearchTemplate {} => preferences::remove_template(&self.0, OWNER)?,
+            Request::SetVerticalTabs { vertical } => {
+                preferences::set_vertical(&self.0, OWNER, vertical)?
+            }
             Request::Bookmarks { request } => json!(self.bookmarks(OWNER, request)?),
             Request::History { request } => json!(self.history(OWNER, request)?),
             Request::Visit { url, title } => {

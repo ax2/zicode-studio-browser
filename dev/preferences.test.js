@@ -70,3 +70,31 @@ it("does not mistake missing, invalid or oversized templates for removal", async
   }
   expect((await invoke("browser_get_state")).customSearchTemplate).toBe(previous);
 });
+
+it("keeps the tab layout per store, independent of the other window's search settings", async () => {
+  const store = memory();
+  const first = sandbox(store), second = sandbox(store);
+  expect((await second("browser_get_state")).verticalTabs).toBe(false);
+  await first("browser_set_search_engine", { engine: "google" });
+  const template = templates.valid[0];
+  await first("browser_set_custom_search_template", { template });
+  const before = await store({ kind: "state" });
+  for (const vertical of [true, false]) {
+    expect(await second("browser_set_vertical_tabs", { vertical })).toBe(vertical);
+    expect(await store({ kind: "state" })).toEqual({ ...before, verticalTabs: vertical });
+    expect((await first("browser_get_state")).verticalTabs).toBe(vertical);
+    expect((await sandbox()("browser_get_state")).verticalTabs).toBe(false);
+  }
+});
+
+it("rejects invalid tab layout values and unconfirmed writes", async () => {
+  const invoke = sandbox();
+  await invoke("browser_set_vertical_tabs", { vertical: true });
+  for (const vertical of [0, 1, "false", null, undefined, {}]) {
+    await expect(invoke("browser_set_vertical_tabs", { vertical })).rejects.toThrow();
+  }
+  expect((await invoke("browser_get_state")).verticalTabs).toBe(true);
+  for (const store of [async () => {}, async () => true, async () => { throw Error("write failed"); }]) {
+    await expect(sandbox(store)("browser_set_vertical_tabs", { vertical: false })).rejects.toThrow();
+  }
+});

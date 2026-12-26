@@ -13,5 +13,9 @@ export function setPreference(preferences, kind, args) {
     preferences.customSearchTemplate = null;
     return null;
   }
+  if (kind === "setVerticalTabs" && typeof args.vertical === "boolean") {
+    preferences.verticalTabs = args.vertical;
+    return preferences.verticalTabs;
+  }
   throw Error("invalid_preference");
 }

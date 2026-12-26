@@ -2,6 +2,72 @@ use super::*;
 use crate::{Request, Store, OWNER};
 
 #[test]
+fn old_sandboxes_gain_layout_storage_without_changing_existing_data() {
+    let root = tempfile::tempdir().unwrap();
+    let initial = json!({"revision":7,"tabs":[],"activeTab":null,"closedTabs":[]});
+    let old = Connection::open(root.path().join("metadata.sqlite3")).unwrap();
+    old.execute_batch("CREATE TABLE dev_session(owner TEXT PRIMARY KEY,data TEXT NOT NULL); PRAGMA user_version=6;").unwrap();
+    old.execute(
+        "INSERT INTO dev_session VALUES(?1,?2)",
+        params![OWNER, initial.to_string()],
+    )
+    .unwrap();
+    drop(old);
+    let first = Store::open(root.path()).unwrap();
+    let mut second = Store::open(root.path()).unwrap();
+    assert!(!load(&second.0, OWNER).unwrap().vertical_tabs);
+    let template = "https://search.example/?q={query}";
+    set_engine(&first.0, OWNER, "google".into()).unwrap();
+    set_template(&first.0, OWNER, template.into()).unwrap();
+    assert_eq!(
+        second
+            .handle(Request::SetVerticalTabs { vertical: true })
+            .unwrap(),
+        true
+    );
+    assert!(load(&first.0, OWNER).unwrap().vertical_tabs);
+    drop(first);
+    drop(second);
+    let mut reopened = Store::open(root.path()).unwrap();
+    let state = reopened.handle(Request::State {}).unwrap();
+    assert_eq!(state["session"], initial);
+    assert_eq!(state["verticalTabs"], true);
+    assert_eq!(state["searchEngine"], "google");
+    assert_eq!(state["customSearchTemplate"], template);
+    assert!(!load(&reopened.0, "other").unwrap().vertical_tabs);
+    assert_eq!(
+        reopened
+            .handle(Request::SetVerticalTabs { vertical: false })
+            .unwrap(),
+        false
+    );
+    drop(reopened);
+    assert!(
+        !load(&Store::open(root.path()).unwrap().0, OWNER)
+            .unwrap()
+            .vertical_tabs
+    );
+}
+
+#[test]
+fn invalid_and_failed_layout_writes_are_not_acknowledged() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    for value in [json!("false"), json!(1), Value::Null] {
+        let request = json!({"kind":"setVerticalTabs","vertical":value});
+        assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+    write(&store.0, OWNER, "verticalTabs", "yes").unwrap();
+    assert!(!load(&store.0, OWNER).unwrap().vertical_tabs);
+    set_vertical(&store.0, OWNER, true).unwrap();
+    store.0.execute_batch("PRAGMA query_only=ON;").unwrap();
+    assert!(store
+        .handle(Request::SetVerticalTabs { vertical: false })
+        .is_err());
+    assert!(load(&store.0, OWNER).unwrap().vertical_tabs);
+}
+
+#[test]
 fn provider_survives_restart_and_bad_writes_without_advancing_the_session() {
     let root = tempfile::tempdir().unwrap();
     let mut store = Store::open(root.path()).unwrap();
