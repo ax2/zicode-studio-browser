@@ -205,6 +205,97 @@ fn invalid_urls_and_requests_never_mutate_history() {
     assert_eq!(list(&mut store, "a", "", None).entries.len(), 1);
 }
 #[test]
+fn readable_paths_preserve_escapes_and_never_decode_other_components() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let base = "https://docs.example";
+    let path = "/%e8%ae%be%E8%AE%A1/Guide%2F%25_!";
+    let mut record = |suffix: &str| {
+        store
+            .record_visit(
+                "a",
+                &format!("{base}{suffix}"),
+                "Page",
+                "2026-12-26T10:00:00Z",
+            )
+            .unwrap()
+    };
+    let exact = record(path);
+    let mixed = record("/设%E8%AE%A1/Guide");
+    let reversed = record("/%E8%AE%BE计/Guide");
+    let raw = record("/设计/Guide");
+    record(&format!("/?q={path}"));
+    record(&format!("/#{path}"));
+    record("/%FF%E2%80%AE%C2%A0");
+    let broken = record("/%ZZ%E4%B8%AD%80%C3%A9%BF/%F0%9F%97%82");
+    let mut ids = |q| {
+        list(&mut store, "a", q, None)
+            .entries
+            .iter()
+            .map(|v| v.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("设计/GUIDE"), [raw, reversed, mixed, exact]);
+    assert_eq!(ids("DOCS.example/设计/guide%2f%25_!"), [exact]);
+    assert_eq!(ids("%ZZ中%80é%BF/🗂"), [broken]);
+    for term in ["设计/Guide/", "\u{202e}", "\u{a0}", "É", "🗂!"] {
+        assert!(ids(term).is_empty(), "{term}");
+    }
+    assert_eq!(ids("%E8%AE%BE").len(), 4);
+    assert_eq!(
+        list(&mut store, "a", "设计", None).entries[3].url,
+        format!("{base}{path}")
+    );
+}
+
+#[test]
+fn decoded_matches_are_scoped_and_filtered_before_lookahead_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let mut ids = Vec::new();
+    let url = "https://docs.example/%E4%B8%AD";
+    let at = "2026-12-26T10:00:00Z";
+    for _ in 0..53 {
+        ids.push(store.record_visit("a", url, "Doc", at).unwrap());
+        for other in [
+            "https://other.example/%E4%B8%AD",
+            "https://docs.example/?q=%E4%B8%AD",
+        ] {
+            store.record_visit("a", other, "Doc", at).unwrap();
+        }
+        store.record_visit("b", url, "Doc", at).unwrap();
+    }
+    ids.reverse();
+    let latest = store
+        .record_visit("a", url, "Doc", "2020-01-01T10:00:00Z")
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(root.path()).unwrap();
+    let page = |before| Request::List {
+        query: "中".into(),
+        filters: Some(Filters {
+            host: Some("DOCS.example".into()),
+            from: Some("2026-12-25".into()),
+            to: Some("2026-12-27".into()),
+        }),
+        before,
+    };
+    let first = store.history("a", page(None)).unwrap();
+    let last = store.history("a", page(first.next_before)).unwrap();
+    assert_eq!(first.entries.len(), 50);
+    assert_eq!(first.next_before, Some(ids[49]));
+    assert!(last.next_before.is_none());
+    assert_eq!(last.latest_id, latest);
+    let found: Vec<_> = first
+        .entries
+        .iter()
+        .chain(&last.entries)
+        .map(|v| v.id)
+        .collect();
+    assert_eq!(found, ids);
+}
+
+#[test]
 fn history_filters_match_local_days_and_exact_hosts_before_paging() {
     use chrono::TimeZone;
     let dir = tempfile::tempdir().unwrap();

@@ -1,7 +1,14 @@
+import { readableAddress } from "../public/native/browser/browser-readable-address.js";
+
 // Align the in-memory sandbox with the history store's SQLite LIKE query.
 // Only ASCII letters fold by default. The two columns are separate matches.
 function fold(value) {
   return value.replace(/[A-Z]/g, letter => letter.toLowerCase());
+}
+
+function matches(row, term, searchPaths) {
+  if (!term || fold(row.title).includes(term) || fold(row.url).includes(term)) return true;
+  return searchPaths && row.url.includes("%") && fold(readableAddress(row.url)).includes(term);
 }
 
 function localDay(visitedAt) {
@@ -18,11 +25,12 @@ export function createVisitHistory() {
   }
   function list({ query = "", filters, before } = {}) {
     const term = fold(query);
+    const searchPaths = /\P{ASCII}/u.test(term);
     const host = filters?.host && fold(filters.host);
     const rows = [];
     for (const row of entries) {
       if (before != null && row.id >= before) continue;
-      if (term && !fold(row.title).includes(term) && !fold(row.url).includes(term)) continue;
+      if (!matches(row, term, searchPaths)) continue;
       if (host && new URL(row.url).hostname !== host) continue;
       if (filters?.from || filters?.to) {
         const day = localDay(row.visitedAt);

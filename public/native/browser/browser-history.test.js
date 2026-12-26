@@ -36,6 +36,19 @@ it("requires explicit clear confirmation and sends the displayed watermark", asy
   getByRole(h.dialog, "button", { name: t("Confirm clear history") }).click(); await idle(h.dialog);
   expect(h.calls).toContainEqual({ kind: "clear", throughId: 2 });expect(h.dialog.textContent).toContain(t("Browsing history cleared"));
 });
+it("describes same-title visit actions by readable path and keeps the exact navigation target", async () => {
+  const url = "https://docs.example/%E8%AE%BE%E8%AE%A1?q=%E4%B8%AD";
+  const shown = "https://docs.example/设计?q=%E4%B8%AD";
+  const entries = [{ ...visit(2), title: "Docs", url }, { ...visit(1), title: "Docs" }];
+  const { dialog, onOpen } = await open({ handle: () => ({ entries, nextBefore: null, latestId: 2 }) });
+  const address = dialog.querySelector(".browser-history-meta");
+  expect(address.textContent).toBe(shown);
+  expect(address.title).toBe(url);
+  const openPage = getByRole(dialog, "button", { name: `${t("Open visited page")}: Docs`, description: shown });
+  openPage.click();
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(entries[0]));
+});
+
 it("keeps keyboard search focused and gives clear confirmation a safe default", async () => {
   const h = await open();
   const search = getByLabelText(h.dialog, t("Search browsing history"));

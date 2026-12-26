@@ -2,6 +2,7 @@ import { t } from "../studio-browser-sdk.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
 import { selectHistoryVisits } from "./browser-history-selection.js";
+import { readableAddress } from "./browser-readable-address.js";
 
 export function showBrowserHistory({ invoke, onOpen, onClose }) {
   let page = { entries: [], nextBefore: null, latestId: 0, query: null }, submittedQuery = { query: "" }, busy = false;
@@ -174,10 +175,12 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
     });
   });
   toolbar.append(site, button("Refresh history", () => load(submittedQuery)), choose, clear);
-  function visitDetails(visit, title = el("span", "browser-history-choice-title", visit.title || visit.url)) {
+  function visitDetails(visit, title = el("span", "browser-history-choice-title", visit.title || visit.url), controls = []) {
     const details = el("span", "browser-history-details");
-    const url = el("span", "browser-history-meta", visit.url);
+    const url = el("span", "browser-history-meta", readableAddress(visit.url));
+    url.id = `browser-history-url-${visit.id}`;
     url.title = visit.url;
+    for (const control of controls) control.setAttribute("aria-describedby", url.id);
     const time = el("time", "browser-history-meta", new Date(visit.visitedAt).toLocaleString());
     time.dateTime = visit.visitedAt;
     details.append(title, url, time);
@@ -201,8 +204,9 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
         same.setAttribute("aria-label", t("Same site") + ": " + host);
         actions.append(same);
       }
-      actions.append(createBackgroundOpenButton(visit, { onOpen, run, message }), remove);
-      row.append(visitDetails(visit, title), actions); list.append(row);
+      const background = createBackgroundOpenButton(visit, { onOpen, run, message });
+      actions.append(background, remove);
+      row.append(visitDetails(visit, title, [title, background, remove]), actions); list.append(row);
     }
   }
   const close = el("button", "ui-button ui-button--secondary", t("Close")); close.type = "button"; close.addEventListener("click", () => dialog.close());

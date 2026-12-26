@@ -7,7 +7,7 @@ function historyFixture() {
   const db = memory();
   const send = request => db({ kind: "history", request });
   const list = (query = "", extra) => send({ kind: "list", query, ...extra });
-  const visit = (title = "Sample", site = "docs.example") => db({ kind: "visit", title, url: `https://${site}/guide` });
+  const visit = (title = "Sample", site = "docs.example", path = "/guide") => db({ kind: "visit", title, url: `https://${site}${path}` });
   return { visit, send, list };
 }
 
@@ -32,6 +32,44 @@ it("searches each history field literally and matches the exact hostname", async
   expect((await list("%_!")).entries.map(e => e.id)).toEqual([match]);
   expect((await list("100%_! https")).entries).toHaveLength(0);
   expect((await list("GUIDE", { filters: { host: "DOCS.EXAMPLE" } })).entries.map(e => e.id)).toEqual([match]);
+});
+
+it("finds readable paths while keeping raw escapes and query strings literal", async () => {
+  const { visit, list } = historyFixture();
+  const path = "/%e8%ae%be%E8%AE%A1/Guide%2F%25_!";
+  const exact = await visit("Page", "docs.example", path);
+  const mixed = await visit("Page", "docs.example", "/设%E8%AE%A1/Guide");
+  const reversed = await visit("Page", "docs.example", "/%E8%AE%BE计/Guide");
+  const raw = await visit("Page", "docs.example", "/设计/Guide");
+  await visit("Page", "docs.example", `/?q=${path}`);
+  await visit("Page", "docs.example", `/#${path}`);
+  await visit("Page", "docs.example", "/%FF%E2%80%AE%C2%A0");
+  const ids = async query => (await list(query)).entries.map(v => v.id);
+  expect(await ids("设计/GUIDE")).toEqual([raw, reversed, mixed, exact]);
+  expect(await ids("DOCS.example/设计/guide%2f%25_!")).toEqual([exact]);
+  expect(await ids("设计/Guide/")).toEqual([]);
+  expect(await ids("\u202e")).toEqual([]);
+  expect(await ids("\u00a0")).toEqual([]);
+  expect(await ids("%E8%AE%BE")).toHaveLength(4);
+  expect((await list("设计")).entries.at(-1).url).toBe(`https://docs.example${path}`);
+});
+
+it("counts only readable path matches before choosing the next history cursor", async () => {
+  const { visit, list } = historyFixture();
+  const ids = [];
+  for (let i = 0; i < 53; i++) {
+    ids.unshift(await visit("Page", "docs.example", "/%E4%B8%AD"));
+    await visit("Page", "docs.example", "/?q=%E4%B8%AD");
+    await visit("Page", "other.example", "/%E4%B8%AD");
+  }
+  const filters = { host: "docs.example" };
+  const first = await list("中", { filters });
+  expect(first.entries.map(e => e.id)).toEqual(ids.slice(0, 50));
+  expect(first.nextBefore).toBe(ids[49]);
+  const last = await list("中", { before: first.nextBefore, filters });
+  expect(last.entries.map(e => e.id)).toEqual(ids.slice(50));
+  expect(last.nextBefore).toBeNull();
+  expect(last.latestId).toBe(159);
 });
 
 it("removes only explicit visit IDs and keeps unselected, newer and unrelated visits", async () => {
