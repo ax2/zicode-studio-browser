@@ -56,9 +56,15 @@ export function createHost(library, render, report, { zh = true } = {}) {
       page: { title: new URL(page.url).hostname, url: page.url, truncated: false, ...content },
     };
   }
+  let exchange;
   async function control(req) {
     const { kind, tab } = req;
     switch (kind) {
+      case "sessionTransfer": {
+        const { createSessionTransfer } = await import("./session-transfer.js");
+        exchange ??= createSessionTransfer(library);
+        return exchange(req.request);
+      }
       case "status": return { surfaceRevision: 0, tabs: [] };
       case "fullscreen": return req.enabled === undefined ? { fullscreen: false } : unsupported();
       case "create":

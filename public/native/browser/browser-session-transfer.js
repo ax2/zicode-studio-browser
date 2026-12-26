@@ -60,7 +60,10 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         revision: state.session.revision,
         ids,
       });
-      if (result) status.textContent = `${t("Tabs saved")} · ${result.saved} / ${ids.length}`;
+      if (result) {
+        const message = result.downloadStarted ? t("Session download requested") : t("Tabs saved");
+        status.textContent = `${message} · ${result.saved} / ${ids.length}`;
+      }
     }),
   );
   const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });

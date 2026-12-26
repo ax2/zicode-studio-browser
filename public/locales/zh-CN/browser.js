@@ -1,6 +1,7 @@
 export default {
   "Session exchange worker stopped": "会话交换任务已停止",
   "The browser window changed. Review the session file again.": "浏览器窗口已发生变化，请重新预览会话文件。",
+  "The browser window changed. Reload this window before exchanging tabs.": "其他窗口已修改标签，请重新载入当前窗口后再导入导出。",
   "Invalid session destination": "会话文件保存位置无效",
   "Cannot save session file": "无法保存会话文件",
   "Invalid session file": "会话文件无效",
@@ -18,6 +19,7 @@ export default {
   "Skipped tabs": "已跳过",
   "Review session file": "选择并预览会话文件",
   "Tabs saved": "已保存标签",
+  "Session download requested": "已发起会话文件下载",
   "Select tabs to export": "请选择要导出的标签",
   "No web tabs to export in this window.": "当前窗口没有可导出的网页。",
   "Save selected tabs": "保存选中的标签",
