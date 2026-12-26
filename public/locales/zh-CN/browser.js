@@ -262,6 +262,8 @@ export default {
   "Sort by title": "按标题排序",
   "Sort by URL": "按网址排序",
   "Duplicate URLs": "重复网址",
+  "Choose a bookmark to edit": "选择要编辑的书签",
+  "Website shortcut": "网站快捷入口",
   "No duplicate URLs in this view": "当前范围没有重复网址",
   "Search bookmarks": "搜索书签",
   "All bookmarks": "全部书签",

@@ -71,6 +71,38 @@
 .browser-bookmark-row { padding: var(--space-2); }
 .browser-bookmark-row:hover, .browser-downloads-row:hover { background: var(--bg-glass-hover); }
 .browser-bookmark-details { gap: var(--space-1); }
+.browser-bookmarks-content[hidden] { display: none; }
+.browser-bookmark-copies, .browser-bookmark-copies .browser-bookmark-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.browser-bookmark-copies > p { margin: 0; }
+.browser-bookmark-copies .browser-bookmark-list { max-height: 50vh; }
+.browser-bookmark-copies + [role="status"]:empty { margin: 0; }
+.browser-bookmark-copies .browser-bookmark-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  height: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.browser-bookmark-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-bookmark-copy :is(.browser-bookmark-path, .browser-bookmark-url) { white-space: normal; }
+.browser-bookmark-copy .browser-bookmark-position, .browser-bookmark-shortcut {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+@media (max-width: 480px) {
+  .browser-bookmark-copies .browser-bookmark-copy { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+  .browser-bookmark-shortcut { grid-column: 2; }
+}
+@media (max-height: 480px) {
+  .browser-bookmark-copies .browser-bookmark-copy { padding-block: var(--space-2); }
+}
 
 .browser-bookmark-transfer-limits { margin: 0; font-size: var(--font-size-sm); color: var(--text-secondary); }
 
