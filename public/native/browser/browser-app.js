@@ -1021,7 +1021,10 @@ export function setupBrowserApp(options = {}) {
       }
       if (routeChanged || ["title", "loading"].includes(payload.kind)) {
         paint();
-        if (!tab.popupOpener && !tab.localPdf) { clearTimeout(saveTimer); saveTimer = setTimeout(() => void act(save), 150); }
+        if (!tab.popupOpener && !tab.localPdf) {
+          clearTimeout(saveTimer);
+          saveTimer = setTimeout(() => { saveTimer = undefined; void act(save); }, 150);
+        }
       }
       if (payload.kind.endsWith("Blocked")) setStatus(t("This browser action is not available yet"));
     };
@@ -1295,8 +1298,17 @@ export function setupBrowserApp(options = {}) {
       }),
       sessionTransfer: returnFocus => act(async () => {
         if (tabSearch || surfaceUnavailable() || root.hasAttribute("data-private-browser")) return;
-        await saveTail;
+        // Finish a pending title/address change before taking the snapshot.
+        if (saveTimer !== undefined) {
+          clearTimeout(saveTimer);
+          saveTimer = undefined;
+          await save();
+        } else await saveTail;
         const state = await invoke("browser_get_state");
+        if (state.session.revision !== revision) {
+          returnFocus.focus({ preventScroll: true });
+          throw Error(t("The browser window changed. Reload this window before exchanging tabs."));
+        }
         const available = () => !tabSearch && !surfaceUnavailable() && !root.hasAttribute("data-private-browser");
         await hide(true, available);
         if (!available() || state.private) return;
