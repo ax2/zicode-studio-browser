@@ -15,7 +15,7 @@ const byId = id => document.getElementById(id);
 byId("lang").href = zh ? "?lang=en" : "?lang=zh-CN";
 byId("lang").textContent = zh ? "English" : "简体中文";
 byId("mode").textContent = (persistent ? "Rust · SQLite" : zh ? "内存模式" : "Memory") +
-  (zh ? " / 离线调试，仅预览草稿，保存笔记需桌面端" : " / Offline sandbox, drafts stay here. Saving notes requires Studio Desktop.");
+  (zh ? " / 离线预览草稿，保存笔记需桌面端" : " / Offline preview. Drafts stay here. Save notes in Studio Desktop.");
 let timer;
 function report(text) {
   byId("notice").textContent = text;
