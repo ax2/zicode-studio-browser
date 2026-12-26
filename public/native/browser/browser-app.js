@@ -9,6 +9,7 @@ import { createBrowserProxySettings } from "./browser-proxy-settings.js";
 import { createBrowserAddressEditor } from "./browser-address-editor.js";
 import { resolveBrowserAddress } from "./browser-address.js";
 import { createBrowserSearchSettings } from "./browser-search-settings.js";
+import { createBrowserTabLayout } from "./browser-tab-layout.js";
 import { setupBrowserTabMenu } from "./browser-tab-menu.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
@@ -1183,10 +1184,12 @@ export function setupBrowserApp(options = {}) {
       }), report });
     pageControls = createBrowserPageControls({ getTab: selected, isPdf: id => Boolean(pdfRevision(id)),
       read: tab => control({ kind: "pageSettings", tab }), change: (tab, change) => enqueue(() => changePageSettings(tab, change)) });
+    const clearPreferenceError = message => { if (message && statusMessage === message) setStatus(""); };
     searchSettings = createBrowserSearchSettings({
       save: engine => invoke("browser_set_search_engine", { engine }),
       saveTemplate: template => invoke("browser_set_custom_search_template", { template }),
       report,
+      clearError: clearPreferenceError,
     });
     let exportingPage = false;
     const exportPage = (kind, success, pending) => {
@@ -1339,28 +1342,20 @@ export function setupBrowserApp(options = {}) {
       pin: { state: pinState, toggle: () => act(togglePin) } });
     refreshDeveloperTools = options.refreshDeveloperTools;
     refreshOpenPageControls = () => { if (options.open) void pageControls.refresh(); };
-    const layoutLabel = document.createElement("label");
-    tabLayoutInput = document.createElement("input");
-    tabLayoutInput.type = "checkbox";
-    const layoutText = document.createElement("span");
-    layoutText.dataset.i18nText = "Vertical tabs";
-    layoutText.textContent = t("Vertical tabs");
-    layoutLabel.append(layoutText, tabLayoutInput);
-    options.querySelector(".browser-menu-settings").append(layoutLabel);
-    tabLayoutInput.addEventListener("change", () => run(async () => {
-      tabLayoutInput.disabled = true;
-      const vertical = tabLayoutInput.checked;
-      try {
-        await invoke("browser_set_vertical_tabs", { vertical });
+    const layout = createBrowserTabLayout({
+      current: () => verticalTabs,
+      save: vertical => invoke("browser_set_vertical_tabs", { vertical }),
+      report, clearError: clearPreferenceError,
+      onSaved(vertical) {
         verticalTabs = vertical;
         if (visible) options.open = false;
-      } finally {
-        tabLayoutInput.disabled = false;
         placeTabStrip();
         if (visible && initialized) paint();
         if (visible && !options.open) options.querySelector("summary").focus();
-      }
-    }));
+      },
+    });
+    tabLayoutInput = layout.input;
+    options.querySelector(".browser-menu-settings").append(layout.label, layout.error);
     read = makeButton("", readPage); read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
     read.title = t("Read page"); read.setAttribute("aria-label", read.title);
     read.setAttribute("data-i18n-title", "Read page");

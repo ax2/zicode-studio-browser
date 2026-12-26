@@ -162,7 +162,7 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
             state.session.tabs.push({ id, url: "about:blank", title: "Studio" });
             state.session.activeTab = id;
           }
-          return { ...state, ...prefs, private: false, profileName: "Sandbox" };
+          return { ...prefs, ...state, private: false, profileName: "Sandbox" };
         }
         case "browser_save_session": return library({ ...args, kind: "save" });
         case "browser_bookmark_file":
@@ -181,9 +181,21 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
           return library(command);
         }
         case "browser_history": return library({ kind: "history", request: args.request });
-        case "browser_set_vertical_tabs": prefs.verticalTabs = args.vertical; return;
+        case "browser_set_vertical_tabs": {
+          try {
+            const saved = await library({ kind: "setVerticalTabs", vertical: args.vertical });
+            if (typeof saved !== "boolean" || saved !== args.vertical) throw Error("invalid_preference");
+            return saved;
+          } catch (cause) {
+            throw Error(zh ? "无法保存标签栏布局，已保留原设置。" : "Could not save the tab layout. Your previous layout was kept.", { cause });
+          }
+        }
         case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
-        case "browser_set_search_engine": prefs.searchEngine = args.engine; return;
+        case "browser_set_search_engine": return library({ kind: "setSearchEngine", engine: args.engine });
+        case "browser_set_custom_search_template":
+          return args.template === null
+            ? library({ kind: "removeCustomSearchTemplate" })
+            : library({ kind: "setCustomSearchTemplate", template: args.template });
         default: return unsupported();
       }
     },

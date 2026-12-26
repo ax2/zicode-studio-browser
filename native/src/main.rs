@@ -13,6 +13,7 @@ use std::{
 mod bookmarks;
 #[path = "../../src-tauri/src/browser/history.rs"]
 mod history;
+mod preferences;
 
 struct Store(Connection);
 const OWNER: &str = "sandbox";
@@ -36,12 +37,24 @@ struct ClosedTab {
 struct State {
     profile_id: String,
     session: Session,
+    #[serde(flatten)]
+    preferences: preferences::Preferences,
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
     State {},
+    SetSearchEngine {
+        engine: String,
+    },
+    SetCustomSearchTemplate {
+        template: String,
+    },
+    RemoveCustomSearchTemplate {},
+    SetVerticalTabs {
+        vertical: bool,
+    },
     Save {
         #[serde(rename = "expectedRevision")]
         expected_revision: i64,
@@ -82,6 +95,7 @@ impl Store {
         CREATE TABLE IF NOT EXISTS browser_history (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, url TEXT NOT NULL, title TEXT NOT NULL, visited_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS dev_by_owner ON browser_history(owner,id DESC);
         CREATE TABLE IF NOT EXISTS dev_session(owner TEXT PRIMARY KEY,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS dev_preferences(owner TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(owner,name));
         PRAGMA user_version=6;")?;
         Ok(Self(db))
     }
@@ -89,11 +103,20 @@ impl Store {
         Ok(State {
             profile_id: owner.into(),
             session: session(&self.0, owner)?,
+            preferences: preferences::load(&self.0, owner)?,
         })
     }
     fn handle(&mut self, request: Request) -> Result<Value, String> {
         Ok(match request {
             Request::State {} => json!(self.state(OWNER)?),
+            Request::SetSearchEngine { engine } => preferences::set_engine(&self.0, OWNER, engine)?,
+            Request::SetCustomSearchTemplate { template } => {
+                preferences::set_template(&self.0, OWNER, template)?
+            }
+            Request::RemoveCustomSearchTemplate {} => preferences::remove_template(&self.0, OWNER)?,
+            Request::SetVerticalTabs { vertical } => {
+                preferences::set_vertical(&self.0, OWNER, vertical)?
+            }
             Request::Bookmarks { request } => json!(self.bookmarks(OWNER, request)?),
             Request::History { request } => json!(self.history(OWNER, request)?),
             Request::Visit { url, title } => {

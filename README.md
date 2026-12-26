@@ -27,7 +27,11 @@ bun run dev --port 5195 --strictPort
 
 只支持工作台的三个示例和上面的开发文档示例地址，其他地址不能提取正文。此流程不调用模型、发送消息或写入笔记。运行 `bun run test dev/samples.test.js dev/host.test.js dev/sample-find.test.js dev/sample-selection.test.js` 可复核中英文操作流程、页内查找、选区隔离和刷新后的版本校验。
 
-`bun run dev:native` 使用同一套界面和独立的 Rust SQLite 宿主，需要 Rust stable 和本机 C++ 编译工具。标签、书签和历史分别保存到独立测试库。可设置 STUDIO_BROWSER_DEV_DIR 指定调试根目录，默认为 .cache/dev。数据库位于 browser-sandbox/metadata.sqlite3。书签和历史使用桌面端业务模块，标签会话由调试宿主模拟。两个模式都不加载系统浏览器用户数据。
+打开「浏览器选项」选择搜索引擎，或展开「自定义搜索地址」输入 `https://search.example/results?group=guide&q={query}`。核对预览，点「保存自定义搜索」。在地址栏提交「样例 guide + pdf」后检查编码后的本地地址。取消编辑保留原模板，点「移除自定义搜索」恢复所选内置引擎。普通网址始终直接解析。不要在模板中填写密钥或个人信息。
+
+`bun run dev:native` 使用同一套界面和独立的 Rust SQLite 宿主，需要 Rust stable 和本机 C++ 编译工具。标签、书签、历史和偏好设置分别保存到独立测试库。可设置 STUDIO_BROWSER_DEV_DIR 指定调试根目录，默认为 .cache/dev。数据库位于 browser-sandbox/metadata.sqlite3。书签和历史使用桌面端业务模块，标签会话由调试宿主模拟。两个模式都不加载系统浏览器用户数据。
+
+在「浏览器选项」勾选「垂直标签栏」或取消勾选。使用 SQLite 模式时，重新启动同一个调试目录会恢复标签布局、内置搜索引擎和自定义模板。多个窗口分别修改不同设置后，刷新可查看其他窗口保存的结果。修改同一项时以最后一次成功保存为准。内存模式刷新后恢复水平布局和默认搜索引擎。
 
 两个窗口共用同一 SQLite 测试库时，若另一窗口已先保存标签页，当前窗口的旧更改会被拒绝。请先复制要保留的内容，再点顶部的「查看标签页冲突」。选择「保留当前页面」或按 Esc 可以继续查看当前内容。确认「重新载入标签页」才会重载本窗口并打开已保存的标签页，未保存的修改、选区和本地草稿会丢失。
 
