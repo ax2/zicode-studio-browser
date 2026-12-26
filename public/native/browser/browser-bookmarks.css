@@ -1,5 +1,5 @@
 .browser-bookmarks-dialog { position: fixed; inset: 0; margin: auto; width: min(92vw, 56rem); max-height: 90vh; overflow: auto; padding: var(--space-4); background: var(--bg-solid); color: var(--text-primary); }
-.browser-bookmarks-content { display: grid; gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.browser-bookmarks-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .browser-bookmark-import { padding: var(--space-3); display: grid; gap: var(--space-2); }
 .browser-bookmark-import[hidden] { display: none; }
 .browser-bookmark-import label { display: grid; gap: var(--space-1); }
@@ -16,10 +16,36 @@
 .browser-bookmark-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
 .browser-bookmark-details { display: grid; min-width: 0; }
 .browser-bookmark-location { flex-wrap: wrap; min-width: 0; }
+.browser-bookmark-pages:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.browser-bookmark-pages span {
+  margin-inline-end: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.browser-bookmark-pages select { max-width: 100%; }
+.browser-bookmark-position { font-variant-numeric: tabular-nums; }
+.browser-bookmark-position-form, .browser-bookmark-position-form label {
+  display: grid;
+  min-width: 0;
+  gap: var(--space-2);
+}
+.browser-bookmark-position-form .ui-toolbar { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .browser-bookmark-pages span { flex-basis: 100%; }
+}
 .browser-bookmark-location .ui-button, .browser-bookmark-row .ui-button, .browser-bookmark-url, .browser-bookmark-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .browser-bookmark-url, .browser-bookmark-path { font-size: var(--font-size-sm); color: var(--text-secondary); }
 .browser-bookmark-toggle svg { width: var(--space-4); height: var(--space-4); }
 @media (max-width: 600px) {
+  .browser-bookmark-row[data-bookmark-id] { row-gap: var(--space-1); }
+  .browser-bookmark-row[data-bookmark-id] > .browser-bookmark-details { display: contents; }
+  .browser-bookmark-row[data-bookmark-id] > .ui-toolbar { grid-area: 1 / 2; }
+  .browser-bookmark-row[data-bookmark-id] :is(.browser-bookmark-url, .browser-bookmark-path) { grid-column: 1 / -1; }
   .browser-bookmark-editor { grid-template-columns: minmax(0, 1fr); }
   .browser-bookmark-filters { grid-template-columns: minmax(0, 1fr) auto; }
   .browser-bookmark-filters input { grid-column: 1 / -1; }
@@ -30,12 +56,51 @@
 .browser-bookmark-row { padding: var(--space-2); }
 .browser-bookmark-row:hover, .browser-downloads-row:hover { background: var(--bg-glass-hover); }
 .browser-bookmark-details { gap: var(--space-1); }
+.browser-bookmarks-content[hidden] { display: none; }
+.browser-bookmark-copies, .browser-bookmark-copies .browser-bookmark-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.browser-bookmark-copies > p { margin: 0; }
+.browser-bookmark-copies .browser-bookmark-list { max-height: 50vh; }
+.browser-bookmark-copies + [role="status"]:empty { margin: 0; }
+.browser-bookmark-copies .browser-bookmark-copy {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  height: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.browser-bookmark-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.browser-bookmark-copy :is(.browser-bookmark-path, .browser-bookmark-url) { white-space: normal; }
+.browser-bookmark-copy .browser-bookmark-position, .browser-bookmark-shortcut {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+@media (max-width: 480px) {
+  .browser-bookmark-copies .browser-bookmark-copy { grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2); }
+  .browser-bookmark-shortcut { grid-column: 2; }
+}
+@media (max-height: 480px) {
+  .browser-bookmark-copies .browser-bookmark-copy { padding-block: var(--space-2); }
+}
 
 .browser-bookmark-transfer-limits { margin: 0; font-size: var(--font-size-sm); color: var(--text-secondary); }
 
 .browser-bookmark-move-filters, .browser-bookmark-move-filters label { display: grid; gap: var(--space-2); min-width: 0; }
 .browser-bookmark-move-filters select { min-width: 0; }
 .browser-bookmark-move-title { overflow-wrap: anywhere; }
+.browser-bookmark-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.browser-bookmark-move-summary { margin: 0; overflow-wrap: anywhere; }
 
 .browser-bookmark-window[open] {
   display: grid;

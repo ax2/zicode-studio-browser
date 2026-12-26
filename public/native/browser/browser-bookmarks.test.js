@@ -233,6 +233,67 @@ it("sorts a folder and its search results temporarily, keeping ties and original
   expect(calls.map(call => call.kind)).toEqual(["list"]);
 });
 
+function largeLibrary(size = 101) {
+  return {
+    revision: 7, folders: [],
+    bookmarks: Array.from({ length: size }, (_, i) => ({
+      id: `entry-${i}`, title: `Guide ${size - i}`, url: `https://docs.example/${size - i}`, folderId: null, position: i,
+    })),
+  };
+}
+
+it("pages the full filtered result, including matches and sorted entries beyond the first page", async () => {
+  const { dialog, calls } = await open({ library: largeLibrary() });
+  const ids = () => [...dialog.querySelectorAll("[data-bookmark-id]")].map(row => row.dataset.bookmarkId);
+  expect(ids()).toHaveLength(50);
+  const nav = getByRole(dialog, "navigation", { name: t("Bookmark pages") });
+  const select = getByRole(nav, "combobox");
+  const next = getByRole(nav, "button", { name: t("Next page") });
+  expect(select.options).toHaveLength(3);
+  expect(getByRole(nav, "button", { name: t("Previous page") }).disabled).toBe(true);
+  next.click();
+  expect(ids()[0]).toBe("entry-50");
+  fireEvent.change(select, { target: { value: "3" } });
+  expect(ids()).toEqual(["entry-100"]);
+  expect(next.disabled).toBe(true);
+  const view = getByLabelText(dialog, t("Bookmark view"));
+  for (const value of ["title", "url"]) {
+    fireEvent.change(view, { target: { value } });
+    expect(ids()[0]).toBe("entry-100");
+    expect(select.value).toBe("1");
+    next.click();
+  }
+  fireEvent.input(getByLabelText(dialog, t("Search bookmarks")), { target: { value: "Guide 101" } });
+  expect(ids()).toEqual(["entry-0"]);
+  expect(nav.hidden).toBe(true);
+  expect(calls).toEqual([{ kind: "list" }]);
+});
+
+it("keeps the current page on edit and clamps it after removing the last row", async () => {
+  const h = await open({ library: largeLibrary(51) });
+  const list = () => h.dialog.querySelectorAll("[data-bookmark-id]");
+  getByRole(h.dialog, "button", { name: t("Next page") }).click();
+  getByRole(list()[0], "button", { name: `${t("Edit bookmark")}: Guide 1` }).click();
+  await waitFor(() => expect(h.dialog.querySelector("fieldset").disabled).toBe(false));
+  expect(list()).toHaveLength(1);
+  getByRole(h.dialog, "button", { name: t("Delete bookmark") }).click();
+  await waitFor(() => expect(list()).toHaveLength(50));
+  expect(h.dialog.querySelector(".browser-bookmark-pages").hidden).toBe(true);
+  expect(h.calls.map(item => item.kind)).toEqual(["list", "save"]);
+});
+
+it("shows the page containing the chosen duplicate in its original folder", async () => {
+  const h = largeLibrary();
+  h.bookmarks[100].url = h.bookmarks[0].url;
+  const { dialog, calls } = await open({ library: h });
+  fireEvent.change(getByLabelText(dialog, t("Bookmark view")), { target: { value: "duplicates" } });
+  const row = dialog.querySelector('[data-bookmark-id="entry-100"]');
+  getByRole(row, "button", { name: `${t("Show folder")}: ${t("Bookmarks root")}` }).click();
+  expect(dialog.querySelector(".browser-bookmark-pages select").value).toBe("3");
+  expect(document.activeElement.closest("[data-bookmark-id]").dataset.bookmarkId).toBe("entry-100");
+  expect(calls).toEqual([{ kind: "list" }]);
+});
+
 it("distinguishes a literal path and the root label from actual destinations throughout a move", async () => {
   const data = library();
   data.folders.push(
@@ -275,6 +336,51 @@ it("numbers identically named siblings in saved order and retains their numbers 
   });
   expect(folderOptions(folders, "first").find(row => row.id === "later").title).toBe(names.later);
   expect(folders).toEqual(before);
+});
+
+it("selects only eligible rows on this page, across filters, and reviews them before a single move", async () => {
+  const source = largeLibrary(104);
+  source.folders = [{ id: "dest", parentId: null, title: "Later" }];
+  source.bookmarks[103].folderId = "dest";
+  const h = await open({ library: source });
+  const click = name => getByRole(h.dialog, "button", { name: t(name) }).click();
+  click("Move bookmarks");
+  const target = getByLabelText(h.dialog, t("Destination folder"));
+  fireEvent.change(target, { target: { value: "dest" } });
+  const checks = () => [...h.dialog.querySelectorAll("input[type=checkbox]")];
+  expect(checks()).toHaveLength(50);
+  click("Select this page");
+  expect(checks().every(field => field.checked)).toBe(true);
+  click("Next page");
+  expect(checks().some(field => field.checked)).toBe(false);
+  const search = getByLabelText(h.dialog, t("Search bookmarks"));
+  fireEvent.input(search, { target: { value: "Guide 1" } });
+  click("Select this page");
+  expect(checks().find(field => field.disabled).checked).toBe(false);
+  click("Review move");
+  expect(h.calls).toEqual([{ kind: "list" }]);
+  expect(h.dialog.querySelectorAll(".browser-bookmark-row")).toHaveLength(50);
+  click("Next page");
+  expect(h.dialog.querySelectorAll(".browser-bookmark-row")).toHaveLength(10);
+  click("Back to selection");
+  expect(search.value).toBe("Guide 1");
+  expect(checks().every(field => field.disabled || field.checked)).toBe(true);
+  click("Deselect this page");
+  expect(checks().some(field => field.checked)).toBe(false);
+  click("Clear selection");
+  expect(getByRole(h.dialog, "button", { name: t("Review move") }).disabled).toBe(true);
+  fireEvent.input(search, { target: { value: "" } });
+  click("Next page");
+  checks()[1].click();
+  click("Previous page");
+  checks()[2].click();
+  click("Review move");
+  click("Confirm move");
+  await waitFor(() => expect(h.saved().revision).toBe(8));
+  expect(h.calls.map(item => item.kind)).toEqual(["list", "save"]);
+  expect(h.saved().bookmarks.filter(row => row.folderId === "dest").map(row => row.id))
+    .toEqual(["entry-2", "entry-51", "entry-103"]);
+  expect(h.saved().bookmarks[2].position).toBeLessThan(h.saved().bookmarks[51].position);
 });
 
 it("reviews a batch in saved order and writes only once after confirmation", async () => {
@@ -354,7 +460,7 @@ it("reorders same-name siblings and folders by keyboard, then reopens the saved 
   fireEvent.change(view, { target: { value: "original" } });
   button("Arrange folder").click();
   expect(button("Save").disabled).toBe(true);
-  const controls = () => [...h.dialog.querySelectorAll(".browser-bookmark-row button")];
+  const controls = () => [...h.dialog.querySelectorAll(".browser-bookmark-row .ui-icon-button")];
   expect(controls()[0].disabled).toBe(true);
   expect(controls().at(-1).disabled).toBe(true);
   fireEvent.keyDown(controls()[4], { key: "ArrowUp", altKey: true, shiftKey: true });
@@ -378,7 +484,7 @@ it("keeps the original order on cancellation and a rejected save", async () => {
   fireEvent.change(getByLabelText(h.dialog, t("Show folder")), { target: { value: "parent" } });
   for (const action of ["Cancel", "Save"]) {
     click("Arrange folder");
-    h.dialog.querySelector(".browser-bookmark-row button:enabled").click();
+    h.dialog.querySelector(".browser-bookmark-row .ui-icon-button:enabled").click();
     click(action);
     await waitFor(() => expect(h.dialog.querySelector("fieldset").disabled).toBe(false));
   }
