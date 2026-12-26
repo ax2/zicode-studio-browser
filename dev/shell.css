@@ -57,6 +57,9 @@ dialog::backdrop {background:#13303d47}
 }
 /* The offline workspace has no WebView2 file picker. */
 .studio-browser .browser-file-picker-space {display:none}
+.browser-navigation {flex-wrap:wrap}
+.browser-address {flex-basis:calc(var(--space-12) * 3)}
+.browser-profile-identity {flex-shrink:0}
 @supports (top: anchor(bottom)) {
   .browser-options > summary {anchor-name:--options-trigger}
   .browser-options-panel {
@@ -70,6 +73,10 @@ dialog::backdrop {background:#13303d47}
   .browser-address {grid-column-end:-3}
   .browser-go {grid-column:-3 / -2}
   .browser-profile-identity {grid-area:1 / -2 / 2 / -1; max-width:none}
+}
+@container (max-width: 22rem) {
+  .browser-navigation > button:not(.browser-go),
+  .browser-footer > button {padding-inline:var(--space-1)}
 }
 @media (max-height: 26rem) {
   .demo-page {padding-block:var(--space-1); gap:var(--space-1)}

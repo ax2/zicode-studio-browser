@@ -22,9 +22,18 @@ function report(text) {
   clearTimeout(timer);
   timer = setTimeout(() => { byId("notice").textContent = ""; }, 4000);
 }
+let displayedPage;
 const panel = document.createElement("article");
 panel.className = "demo-page";
 function render(url, range) {
+  // Each navigation gets a fresh range, including a reload of the same URL.
+  // Reattaching this document on resize would also exit element fullscreen.
+  if (range && range === displayedPage?.range && panel.isConnected) return displayedPage.view;
+  const view = renderPage(url, range);
+  displayedPage = range ? { range, view } : undefined;
+  return view;
+}
+function renderPage(url, range) {
   if (!url) { panel.remove(); return; }
   const host = document.querySelector(".browser-viewport");
   const blank = url === "about:blank";
