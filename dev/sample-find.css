@@ -1,0 +1,32 @@
+.demo-sample-body {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+.demo-sample-highlights {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  border: 1px solid transparent;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: transparent;
+  pointer-events: none;
+  user-select: none;
+}
+.demo-sample-highlights mark {
+  color: transparent;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.demo-sample-highlights .current {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  outline: var(--space-0-5) solid var(--accent);
+}
+.demo-sample-caret { position: relative; }
+.demo-sample-caret::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  border-inline-start: var(--space-0-5) solid var(--accent);
+}
