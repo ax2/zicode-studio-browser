@@ -148,7 +148,8 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
       const result = await invoke("browser_bookmark_file", { request: { ...request, expectedRevision } });
       if (!result || !isOpen()) return;
       clear();
-      report(t("Bookmarks exported to {name}").replace("{name}", result.name));
+      const message = result.downloadStarted ? t("Download requested for {name}") : t("Bookmarks exported to {name}");
+      report(message.replace("{name}", result.name));
     };
     if (!library.folders.length) return exportFile({ kind: "export" });
 
@@ -181,7 +182,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
         input.disabled = inherited.has(id);
       }
       const count = library.bookmarks.filter(link => included.has(link.folderId)).length;
-      summary.textContent = t("Selection includes {folders} folders and {links} bookmarks.")
+      summary.textContent = t("Selected folders: {folders}. Bookmarks: {links}.")
         .replace("{folders}", String(included.size)).replace("{links}", String(count));
       confirm.disabled = !selected.size;
       all.disabled = !!selected.size;

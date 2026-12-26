@@ -53,6 +53,15 @@ it("exports the displayed library revision and reports completion only after nat
   await waitFor(() => expect(f.report).toHaveBeenCalledOnce());expect(f.invoke).toHaveBeenCalledWith("browser_bookmark_file", { request: { kind: "export", expectedRevision: 7 } });expect(f.save).not.toHaveBeenCalled();
 });
 
+it("distinguishes a browser download request from a completed native save", async () => {
+  const f = fixture();
+  f.library.folders = [];
+  f.invoke.mockResolvedValueOnce({ name: "bookmarks.html", downloadStarted: true });
+  f.transfer.buttons[1].click();
+  await waitFor(() => expect(f.report).toHaveBeenCalledWith(t("Download requested for {name}").replace("{name}", "bookmarks.html")));
+  expect(f.invoke).toHaveBeenCalledWith("browser_bookmark_file", { request: { kind: "export", expectedRevision: 7 } });
+});
+
 it("counts normalized duplicates before confirmation and retains each entry", async () => {
   const f = fixture();
   f.imported.bookmarks.push(
@@ -157,12 +166,12 @@ it("previews overlapping subtrees once and never falls back to full export on ca
   const selected = getByRole(preview, "button", { name: t("Export selected folders") });
   expect(selected.disabled).toBe(true);
   getByRole(preview, "checkbox", { name: "Existing / Empty" }).click();
-  expect(preview.textContent).toContain(t("Selection includes {folders} folders and {links} bookmarks.")
+  expect(preview.textContent).toContain(t("Selected folders: {folders}. Bookmarks: {links}.")
     .replace("{folders}", "1").replace("{links}", "0"));
   getByRole(preview, "checkbox", { name: "Existing" }).click();
   expect(getByRole(preview, "button", { name: t("Export all bookmarks") }).disabled).toBe(true);
   expect(getByRole(preview, "checkbox", { name: "Existing / Empty" }).disabled).toBe(true);
-  expect(preview.textContent).toContain(t("Selection includes {folders} folders and {links} bookmarks.")
+  expect(preview.textContent).toContain(t("Selected folders: {folders}. Bookmarks: {links}.")
     .replace("{folders}", "2").replace("{links}", "1"));
   selected.click();
   await waitFor(() => expect(f.invoke).toHaveBeenCalledOnce());

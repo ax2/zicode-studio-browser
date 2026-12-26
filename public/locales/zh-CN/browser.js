@@ -94,11 +94,12 @@ export default {
   "Export all bookmarks": "导出全部书签",
   "Export selected folders": "导出所选文件夹",
   "Cancel export": "取消导出",
-  "Selection includes {folders} folders and {links} bookmarks.": "已包含 {folders} 个文件夹和 {links} 条书签。",
+  "Selected folders: {folders}. Bookmarks: {links}.": "已包含 {folders} 个文件夹和 {links} 条书签。",
   "Choose bookmark folders again": "请重新选择要导出的书签文件夹。",
   "Export HTML…": "导出 HTML…",
   "Bookmarks imported. Existing bookmarks were kept.": "书签已导入，原有书签已保留。",
   "Bookmarks exported to {name}": "书签已导出至 {name}",
+  "Download requested for {name}": "已发起下载，请在浏览器中查看 {name}。",
   "Could not restore the browser. Your saved tabs are kept. Please retry.":
     "浏览器暂未恢复，已保留保存的标签。请重试。",
   "Restoring browser…": "正在恢复浏览器…",
