@@ -138,6 +138,12 @@ impl Store {
                 {
                     return Err("invalid_tab".into());
                 }
+                // A restored page emits its title again. Keep other windows' revisions
+                // valid when that event replays an already persisted session.
+                if old.revision > 0 && old.active_tab == active_tab && old.tabs == tabs {
+                    tx.commit().map_err(|e| e.to_string())?;
+                    return Ok(json!(old));
+                }
                 // Keep the desktop's 50 most recent closes, including their original positions.
                 let is_live = |tab: &Value| tab["id"].as_str().is_some_and(|id| live.contains(id));
                 let mut closed_tabs = old.closed_tabs;
@@ -183,3 +189,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod session_tests;

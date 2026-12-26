@@ -53,6 +53,8 @@ try {
     const both = { ...save, expectedRevision: 1, tabs: [tab, second] };
     assert.equal((await call({ ...both, tabs: [tab, tab] })).error, "invalid_tab");
     assert.equal((await call(both)).data.revision, 2);
+    assert.equal((await call({ ...both, expectedRevision: 2 })).data.revision, 2);
+    assert.equal((await call(both)).error, "stale_session");
     const close = { kind: "save", expectedRevision: 2, tabs: [], activeTab: null };
     const closed = (await call(close)).data;
     assert.deepEqual(closed.closedTabs, [{ tab, index: 0 }, { tab: second, index: 1 }]);
@@ -62,6 +64,8 @@ try {
     const { session } = (await call({ kind: "state" })).data;
     assert.equal(session.closedTabs.length, 2);
     const [older, latest] = session.closedTabs;
+    const unchanged = await call({ kind: "save", expectedRevision: session.revision, tabs: [], activeTab: null });
+    assert.deepEqual(unchanged.data, session);
     assert.equal(older.tab.url, tab.url);
     assert.equal(latest.tab.url, "https://studio.example/second");
     const restored = (await call({ ...save, expectedRevision: session.revision })).data;
