@@ -1,7 +1,10 @@
 //! Successful top-level visits. Explicit deletion only; no silent retention expiry.
 use super::Store;
+use percent_encoding::{percent_decode_str, utf8_percent_encode, CONTROLS};
+use regex::Regex;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +55,52 @@ fn parse_day(value: Option<&str>) -> Result<Option<chrono::NaiveDate>, String> {
                 .map_err(|_| "Invalid history search".to_string())
         })
         .transpose()
+}
+
+fn like_pattern(text: &str) -> String {
+    let literal = text
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    format!("%{literal}%")
+}
+
+// Match the display rules in browser-readable-address.js. Decoding an entire
+// URL would turn escaped separators into new path components or query text.
+fn matches_readable_path(url: &str, needle: &str) -> bool {
+    static WEB: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^https?://[^/?#@\\]+(/[^?#]*)").unwrap());
+    static MULTIBYTE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            "(?i)%[cd][0-9a-f]%[89ab][0-9a-f]|",
+            "%e[0-9a-f](?:%[89ab][0-9a-f]){2}|",
+            "%f[0-4](?:%[89ab][0-9a-f]){3}"
+        ))
+        .unwrap()
+    });
+    static HIDDEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{C}\p{Z}]").unwrap());
+
+    let Some(path) = WEB.captures(url).and_then(|parts| parts.get(1)) else {
+        return false;
+    };
+    let mut display = String::with_capacity(url.len());
+    let mut cursor = 0;
+    for encoded in MULTIBYTE.find_iter(path.as_str()) {
+        let Ok(value) = percent_decode_str(encoded.as_str()).decode_utf8() else {
+            continue;
+        };
+        if !HIDDEN.is_match(&value) {
+            display.push_str(&url[cursor..path.start() + encoded.start()]);
+            display.push_str(&value);
+            cursor = path.start() + encoded.end();
+        }
+    }
+    if cursor == 0 {
+        return false;
+    }
+    display.push_str(&url[cursor..]);
+    display.make_ascii_lowercase();
+    display.contains(needle)
 }
 
 impl Store {
@@ -180,14 +229,14 @@ impl Store {
         {
             return Err("Invalid history search".into());
         }
-        // Escape SQL LIKE metacharacters; ! avoids Rust/SQL backslash ambiguity.
-        let pattern = format!(
-            "%{}%",
-            query
-                .replace('!', "!!")
-                .replace('%', "!%")
-                .replace('_', "!_")
-        );
+        let pattern = like_pattern(query);
+        // ASCII-only URLs can be prefiltered by the entire encoded term.
+        // The GLOB also admits URLs with non-ASCII text (including mixed
+        // escaped and literal paths). Check candidates before paging.
+        let needle = (!query.is_ascii()).then(|| query.to_ascii_lowercase());
+        let encoded = needle
+            .as_ref()
+            .map(|term| like_pattern(&utf8_percent_encode(term, CONTROLS).to_string()));
         let latest_id = tx
             .query_row(
                 "SELECT COALESCE(MAX(id),0) FROM browser_history WHERE owner=?1",
@@ -195,21 +244,46 @@ impl Store {
                 |r| r.get(0),
             )
             .map_err(|e| e.to_string())?;
-        let mut statement = tx.prepare("SELECT id,url,title,visited_at FROM browser_history WHERE owner=?1 AND (?2 IS NULL OR id<?2) AND (url LIKE ?3 ESCAPE '!' OR title LIKE ?3 ESCAPE '!') ORDER BY id DESC").map_err(|e|e.to_string())?;
+        let mut statement = tx
+            .prepare(
+                "SELECT id,url,title,visited_at FROM browser_history
+                 WHERE owner=?1 AND (?2 IS NULL OR id<?2)
+                 AND (title LIKE ?3 ESCAPE '!' OR url LIKE ?4 ESCAPE '!'
+                      OR (?5 AND url GLOB '*[^ -~]*'))
+                 ORDER BY id DESC",
+            )
+            .map_err(|e| e.to_string())?;
         let rows = statement
-            .query_map(params![owner, before, pattern], |r| {
-                Ok(Visit {
-                    id: r.get(0)?,
-                    url: r.get(1)?,
-                    title: r.get(2)?,
-                    visited_at: r.get(3)?,
-                })
-            })
+            .query_map(
+                params![
+                    owner,
+                    before,
+                    pattern,
+                    encoded.as_ref().unwrap_or(&pattern),
+                    needle.is_some()
+                ],
+                |r| {
+                    Ok(Visit {
+                        id: r.get(0)?,
+                        url: r.get(1)?,
+                        title: r.get(2)?,
+                        visited_at: r.get(3)?,
+                    })
+                },
+            )
             .map_err(|e| e.to_string())?;
         // Stream the ordered cursor. Count only matches towards the page and its lookahead.
         let mut entries = Vec::new();
         for row in rows {
             let visit = row.map_err(|e| e.to_string())?;
+            if let Some(needle) = &needle {
+                if !visit.title.to_ascii_lowercase().contains(needle)
+                    && !visit.url.to_ascii_lowercase().contains(needle)
+                    && !matches_readable_path(&visit.url, needle)
+                {
+                    continue;
+                }
+            }
             if from.is_some() || to.is_some() {
                 let at = chrono::DateTime::parse_from_rfc3339(&visit.visited_at)
                     .map_err(|_| "Invalid visit time")?;
