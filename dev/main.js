@@ -4,7 +4,8 @@ import "./shell.css";
 import { setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
-import { memory, native } from "./library.js";
+import { memory, native as nativeRequest } from "./library.js";
+import { withSessionRecovery } from "./session-recovery.js";
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 
 const persistent = import.meta.env.MODE === "native";
@@ -12,6 +13,7 @@ const zh = new URLSearchParams(location.search).get("lang") !== "en";
 setLocale(zh ? "zh-CN" : "en");
 document.documentElement.lang = zh ? "zh-CN" : "en";
 const byId = id => document.getElementById(id);
+const native = withSessionRecovery(nativeRequest, { bar: byId("devbar"), zh, reload: () => location.reload() });
 byId("lang").href = zh ? "?lang=en" : "?lang=zh-CN";
 byId("lang").textContent = zh ? "English" : "简体中文";
 byId("mode").textContent = (persistent ? "Rust · SQLite" : zh ? "内存模式" : "Memory") +
