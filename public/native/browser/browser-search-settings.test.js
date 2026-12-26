@@ -130,3 +130,25 @@ it("rejects a null save response instead of interpreting it as removal", async (
   await vi.waitFor(() => expect(report).toHaveBeenCalledOnce());
   expect(settings.template()).toBe(previous);
 });
+
+it("keeps the retry button visible after the inline error grows the menu", async () => {
+  const saveTemplate = vi.fn().mockRejectedValueOnce(Error("write failed")).mockResolvedValue(null);
+  const settings = createBrowserSearchSettings({ save: vi.fn(), saveTemplate, report: vi.fn() });
+  settings.initialize("bing", "https://search.example/?q={query}");
+  document.body.append(settings.element);
+  try {
+    const menu = settings.element.querySelector("details");
+    const remove = menu.querySelectorAll("button")[1];
+    remove.scrollIntoView = vi.fn();
+    menu.open = true;
+    remove.focus();
+    remove.click();
+    await vi.waitFor(() => expect(remove.scrollIntoView).toHaveBeenCalledWith({ block: "nearest", inline: "nearest" }));
+    expect(document.activeElement).toBe(remove);
+    expect(remove.disabled).toBe(false);
+    expect(menu.querySelector(".browser-preference-error").hidden).toBe(false);
+    remove.click();
+    await vi.waitFor(() => expect(menu.open).toBe(false));
+    expect(document.activeElement).toBe(menu.querySelector("summary"));
+  } finally { settings.element.remove(); }
+});
