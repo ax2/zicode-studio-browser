@@ -90,8 +90,11 @@ function createCustomSearch({ save, report, clearError }) {
       if (commit === generation) {
         pending = false;
         render();
-        if (element.open && editor.contains(focused) && document.activeElement === document.body) {
+        if (element.open && editor.contains(focused) &&
+            (document.activeElement === document.body || document.activeElement === focused)) {
           focused.focus({ preventScroll: true });
+          // The inline error can push a retry button outside the menu.
+          focused.scrollIntoView?.({ block: "nearest", inline: "nearest" });
         }
       }
     }
