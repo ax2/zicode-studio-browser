@@ -23,6 +23,65 @@ async function open(zh = false) {
   return { report, store, render, send, read };
 }
 
+it.each([true, false])("selects the whole current sample synchronously without history or shell text (zh=%s)", async zh => {
+  const { send, read, report, store, render } = await open(zh);
+  const field = document.querySelector("textarea");
+  document.querySelector("button").click();
+  const partial = (await read()).selection;
+  const full = sampleText(reading, zh);
+  expect(partial.length).toBeLessThan(full.length);
+  const address = document.createElement("input");
+  address.value = "outside this sample";
+  document.body.prepend(address);
+  address.focus();
+  await send("action", { action: "selectAll" });
+  expect(document.activeElement).toBe(field);
+  expect([field.selectionStart, field.selectionEnd]).toEqual([0, full.length]);
+  expect(document.querySelector("output").textContent).toContain(String(full.length));
+  expect((await read()).selection).toBe(full);
+  expect(address.selectionStart).toBe(address.selectionEnd);
+  document.querySelector("button").click();
+  expect((await read()).selection).toBe("");
+  expect(store).not.toHaveBeenCalled();
+  expect(render).toHaveBeenCalledOnce();
+  expect(report).not.toHaveBeenCalled();
+});
+
+it("keeps same-address selections local and rejects hidden and background targets", async () => {
+  const { send, read } = await open();
+  const select = () => send("action", { action: "selectAll" });
+  await send("create", { tabId: "other", url: reading });
+  await send("present", { tab: "other" });
+  await expect(select()).rejects.toThrow(/sample page/);
+  expect(document.querySelector("textarea").selectionEnd).toBe(0);
+  await send("present");
+  await select();
+  await send("hide");
+  await expect(select()).rejects.toThrow(/sample page/);
+  await send("present", { tab: "other" });
+  expect(document.querySelector("textarea").selectionEnd).toBe(0);
+  await send("present");
+  expect((await read()).selection).toBe(sampleText(reading, false));
+  await send("action", { action: "reload" });
+  expect((await read()).selection).toBe("");
+});
+
+it("does not select arbitrary, disconnected or missing content", async () => {
+  const { send, read } = await open(true);
+  const select = () => send("action", { action: "selectAll" });
+  const field = document.querySelector("textarea");
+  field.value = "unrelated text";
+  await expect(select()).rejects.toThrow(/示例页/);
+  field.value = sampleText(reading, true);
+  field.remove();
+  await expect(select()).rejects.toThrow(/示例页/);
+  expect((await read()).selection).toBe("");
+  for (const url of ["about:blank", "https://unknown.invalid/"]) {
+    await send("navigate", { url });
+    await expect(select()).rejects.toThrow(/示例页/);
+  }
+});
+
 it("cycles matching words in either direction without re-rendering the page or saving a query", async () => {
   const { send, report, store, render } = await open();
   await send("findStart", { text: "AND" });

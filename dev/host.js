@@ -106,6 +106,13 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
         return;
       case "navigate": return navigate(tab, req.url);
       case "action":
+        if (req.action === "selectAll") {
+          const text = sampleText(pages.get(tab)?.url, zh);
+          if (tab !== active || !text || !view?.selectAll?.(text)) {
+            throw Error(zh ? "请先打开本地示例页。" : "Open a local sample page first.");
+          }
+          return;
+        }
         if (!["back","forward","reload","stop"].includes(req.action)) return unsupported();
         return navigate(tab, null, req.action);
       case "url": return { url: pages.get(tab).url };

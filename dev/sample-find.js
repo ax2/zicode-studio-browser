@@ -85,5 +85,13 @@ export function createSampleView(field) {
     current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     field.scrollTop = layer.scrollTop;
   }
-  return { highlight, focus: () => field.focus({ preventScroll: true }) };
+  function selectAll(text) {
+    if (!field.isConnected || !field.readOnly || field.value !== text) return false;
+    field.focus();
+    field.select();
+    // A capture can follow immediately, before the queued native select event.
+    field.dispatchEvent(new Event("select"));
+    return true;
+  }
+  return { highlight, selectAll, focus: () => field.focus({ preventScroll: true }) };
 }
