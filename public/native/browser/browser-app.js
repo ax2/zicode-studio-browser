@@ -9,6 +9,8 @@ import { createBrowserProxySettings } from "./browser-proxy-settings.js";
 import { createBrowserAddressEditor } from "./browser-address-editor.js";
 import { resolveBrowserAddress } from "./browser-address.js";
 import { createBrowserSearchSettings } from "./browser-search-settings.js";
+import { createBrowserTabLayout } from "./browser-tab-layout.js";
+import { createPreferenceNotice } from "./browser-preference-notice.js";
 import { setupBrowserTabMenu } from "./browser-tab-menu.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
@@ -45,6 +47,7 @@ import { createBrowserNoteWriter } from "./browser-note-snapshot.js";
 const LAUNCHER_PREVIEW_WAIT_MS = 96;
 
 export function setupBrowserApp(options = {}) {
+  const { startupModeHint } = options;
   const { invoke, listen, nativeWindow, nativeSurface = true, notify = () => {}, getTarget = () => null, onPrepareDraft, canOpenDraftConversation, openDraftConversation, onTranslateSelection, onOpenCommandPalette, modelGateway } = { ...browserHost(), ...options };
   let startupState, searchSettings, ordering, tabStripControls, tabMenu, tabSearch, pageControls, find, shortcuts, fullscreen;
   let refreshOpenPageControls, siteSettingsPanel, libraryPanel, readerPanel;
@@ -54,7 +57,7 @@ export function setupBrowserApp(options = {}) {
   let tabs = [], closedTabs = [], active = null, revision = 0, visible = false;
   let initialized = false, initPromise, lastSurface = "", surfaceError = "", saveTail = Promise.resolve();
   let reopeningWindow = false, reopenConfirmation, bookmarkProfile;
-  let savedStartupMode, startupWrites = Promise.resolve(), startupChoice = 0, startupModeError = "";
+  let savedStartupMode, startupWrites = Promise.resolve(), startupChoice = 0, startupNotice;
   let shortcutSurface, openingLocalPdf = false;
   let developerToolsPending = false, developerToolsError = "", refreshDeveloperTools;
   let actionTail = Promise.resolve(), restoreError = "", statusMessage = "";
@@ -121,13 +124,11 @@ export function setupBrowserApp(options = {}) {
           savedStartupMode = mode;
         }
         if (choice !== startupChoice) return;
-        if (startupModeError && statusMessage === startupModeError) setStatus("");
-        startupModeError = "";
+        startupNotice.clear();
       } catch {
         if (choice !== startupChoice) return;
         startup.value = savedStartupMode;
-        startupModeError = t("Startup mode could not be saved. Your previous choice was kept.");
-        report(startupModeError);
+        startupNotice.failed(t("Startup mode could not be saved. Your previous choice was kept."));
       }
     });
   }
@@ -1175,10 +1176,12 @@ export function setupBrowserApp(options = {}) {
       }), report });
     pageControls = createBrowserPageControls({ getTab: selected, isPdf: id => Boolean(pdfRevision(id)),
       read: tab => control({ kind: "pageSettings", tab }), change: (tab, change) => enqueue(() => changePageSettings(tab, change)) });
+    const clearPreferenceError = message => { if (message && statusMessage === message) setStatus(""); };
     searchSettings = createBrowserSearchSettings({
       save: engine => invoke("browser_set_search_engine", { engine }),
       saveTemplate: template => invoke("browser_set_custom_search_template", { template }),
       report,
+      clearError: clearPreferenceError,
     });
     let exportingPage = false;
     const exportPage = (kind, success, pending) => {
@@ -1214,7 +1217,7 @@ export function setupBrowserApp(options = {}) {
     const options = createBrowserOptions(startup, () => act(async () => {
       await syncSurface();
       if (active && pageAvailable(active)) await control({ kind: "action", tab: active, action: "selectAll" });
-    }), { reopen: () => act(() => reopen()), canReopen: () => closedTabs.length > 0, openLocalPdf,
+    }), { reopen: () => act(() => reopen()), canReopen: () => closedTabs.length > 0, openLocalPdf, startupModeHint,
       searchClosedTabs: () => act(() => openTabSearch(options, false, true)),
       windows: (action, windowId) => action === "closed" ? invoke("browser_window_command", { action }) :
         action === "reopen" ? enqueue(() => invoke("browser_window_command", { action, windowId })) :
@@ -1323,6 +1326,7 @@ export function setupBrowserApp(options = {}) {
             const state = await invoke("browser_get_state");
             savedStartupMode = state.startupMode === "workspace" ? "workspace" : "browser";
             startup.value = savedStartupMode;
+            startupNotice.clear();
           }, onClose: () => { tabSearch = null; if (!surfaceUnavailable()) returnFocus.focus({ preventScroll: true }); void run(syncSurface); } });
       }),
       print: () => queuePrint(active),
@@ -1331,28 +1335,21 @@ export function setupBrowserApp(options = {}) {
       pin: { state: pinState, toggle: () => act(togglePin) } });
     refreshDeveloperTools = options.refreshDeveloperTools;
     refreshOpenPageControls = () => { if (options.open) void pageControls.refresh(); };
-    const layoutLabel = document.createElement("label");
-    tabLayoutInput = document.createElement("input");
-    tabLayoutInput.type = "checkbox";
-    const layoutText = document.createElement("span");
-    layoutText.dataset.i18nText = "Vertical tabs";
-    layoutText.textContent = t("Vertical tabs");
-    layoutLabel.append(layoutText, tabLayoutInput);
-    options.querySelector(".browser-menu-settings").append(layoutLabel);
-    tabLayoutInput.addEventListener("change", () => run(async () => {
-      tabLayoutInput.disabled = true;
-      const vertical = tabLayoutInput.checked;
-      try {
-        await invoke("browser_set_vertical_tabs", { vertical });
+    const layout = createBrowserTabLayout({
+      current: () => verticalTabs,
+      save: vertical => invoke("browser_set_vertical_tabs", { vertical }),
+      report, clearError: clearPreferenceError,
+      onSaved(vertical) {
         verticalTabs = vertical;
         if (visible) options.open = false;
-      } finally {
-        tabLayoutInput.disabled = false;
         placeTabStrip();
         if (visible && initialized) paint();
         if (visible && !options.open) options.querySelector("summary").focus();
-      }
-    }));
+      },
+    });
+    tabLayoutInput = layout.input;
+    startupNotice = createPreferenceNotice({ controls: [startup], report, clearError: clearPreferenceError });
+    options.querySelector(".browser-menu-settings").append(startupNotice.element, layout.label, layout.error);
     read = makeButton("", readPage); read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
     read.title = t("Read page"); read.setAttribute("aria-label", read.title);
     read.setAttribute("data-i18n-title", "Read page");

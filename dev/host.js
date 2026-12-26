@@ -91,6 +91,9 @@ export function createHost(library, render, report, { zh = true } = {}) {
   }
   return {
     nativeSurface: false,
+    startupModeHint: zh
+      ? "仅用于离线测试，桌面端的启动设置保持不变。"
+      : "For offline testing only. Studio Desktop keeps its own startup setting.",
     notify: report,
     listen: async (_, listener) => { emit = listener; return () => { emit = () => {}; }; },
     async invoke(command, args = {}) {
@@ -105,14 +108,32 @@ export function createHost(library, render, report, { zh = true } = {}) {
             state.session.tabs.push({ id, url: "about:blank", title: "Studio" });
             state.session.activeTab = id;
           }
-          return { ...state, ...prefs, private: false, profileName: "Sandbox" };
+          return { ...prefs, ...state, private: false, profileName: "Sandbox" };
         }
         case "browser_save_session": return library({ ...args, kind: "save" });
         case "browser_bookmarks": return library({ kind: "bookmarks", request: args.request });
         case "browser_history": return library({ kind: "history", request: args.request });
-        case "browser_set_vertical_tabs": prefs.verticalTabs = args.vertical; return;
-        case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
-        case "browser_set_search_engine": prefs.searchEngine = args.engine; return;
+        case "browser_set_vertical_tabs": {
+          try {
+            const saved = await library({ kind: "setVerticalTabs", vertical: args.vertical });
+            if (typeof saved !== "boolean" || saved !== args.vertical) throw Error("invalid_preference");
+            return saved;
+          } catch (cause) {
+            throw Error(zh ? "无法保存标签栏布局，已保留原设置。" : "Could not save the tab layout. Your previous layout was kept.", { cause });
+          }
+        }
+        case "browser_set_startup_mode": {
+          const { mode } = args;
+          if (mode !== "browser" && mode !== "workspace") throw Error("invalid_preference");
+          const saved = await library({ kind: "setStartupMode", mode });
+          if (saved !== mode) throw Error("invalid_preference");
+          return saved;
+        }
+        case "browser_set_search_engine": return library({ kind: "setSearchEngine", engine: args.engine });
+        case "browser_set_custom_search_template":
+          return args.template === null
+            ? library({ kind: "removeCustomSearchTemplate" })
+            : library({ kind: "setCustomSearchTemplate", template: args.template });
         default: return unsupported();
       }
     },

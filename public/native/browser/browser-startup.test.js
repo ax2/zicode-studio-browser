@@ -4,7 +4,7 @@ import { t } from "../../i18n.js";
 import { setupBrowserApp } from "./browser-app.js";
 let app;
 afterEach(async () => { await app?.canDeactivate(); document.body.replaceChildren(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-function setup(metadata, present = async () => {}, nativeWindow, saveStartup) {
+function setup(metadata, present = async () => {}, nativeWindow, saveStartup, startupModeHint) {
   vi.spyOn(document, "hidden", "get").mockReturnValue(false);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function () { return this.classList.contains("browser-viewport") ? { x: 50, y: 80, width: 900, height: 600 } : { x: 0, y: 0, width: 0, height: 0 }; });
   vi.stubGlobal("ResizeObserver", class { observe() {} });
@@ -18,7 +18,7 @@ function setup(metadata, present = async () => {}, nativeWindow, saveStartup) {
     return {};
   });
   const host = document.createElement("main"); document.body.append(host);
-  app = setupBrowserApp({ invoke, nativeWindow }); app.renderContent(host);
+  app = setupBrowserApp({ invoke, nativeWindow, startupModeHint }); app.renderContent(host);
   return { host, invoke, navigation: () => host.querySelector(".browser-navigation"), strip: () => host.querySelector(".browser-tab-strip") };
 }
 const stored = () => ({ startupMode: "browser", session: { revision: 9, activeTab: "a", tabs: [{ id: "a", url: "https://example.org/", title: "Retained page" }] } });
@@ -56,6 +56,7 @@ it("serializes startup preference writes and waits for the final choice before c
   const save = vi.fn().mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValue(undefined);
   const f = setup(stored, undefined, undefined, save);
   const preference = f.host.querySelector('.browser-options option[value="workspace"]').closest("select");
+  expect(preference.hasAttribute("aria-describedby")).toBe(false);
   await waitFor(() => expect(preference.disabled).toBe(false));
   fireEvent.change(preference, { target: { value: "workspace" } });
   await waitFor(() => expect(release).toBeTypeOf("function"));
@@ -71,21 +72,39 @@ it("serializes startup preference writes and waits for the final choice before c
   expect(preference.value).toBe("browser");
 });
 
+it("labels the startup selector with an optional sandbox description", async () => {
+  const hint = "Only affects this offline profile";
+  const f = setup(stored, undefined, undefined, undefined, hint);
+  const field = f.host.querySelector('.browser-options option[value="workspace"]').closest("select");
+  await waitFor(() => expect(field.disabled).toBe(false));
+  expect(field.getAttribute("aria-label")).toBe(t("Start Studio in"));
+  const description = document.getElementById(field.getAttribute("aria-describedby"));
+  expect(description.textContent).toBe(hint);
+  expect(field.parentElement.contains(description)).toBe(true);
+});
+
 it("restores the acknowledged startup mode on failure and allows retry", async () => {
   const save = vi.fn().mockRejectedValueOnce(Error("Disk write failed")).mockResolvedValue(undefined);
-  const f = setup(stored, undefined, undefined, save);
+  const f = setup(stored, undefined, undefined, save, "Offline profile");
   const preference = f.host.querySelector('.browser-options option[value="workspace"]').closest("select");
+  const hint = preference.getAttribute("aria-describedby");
   await waitFor(() => expect(preference.disabled).toBe(false));
   fireEvent.change(preference, { target: { value: "workspace" } });
   await app.finishWindowWrites();
   const status = f.host.querySelector('.browser-footer > [role="status"]');
   expect(preference.value).toBe("browser");
   expect(status.textContent).toBe(t("Startup mode could not be saved. Your previous choice was kept."));
+  const notice = preference.parentElement.nextElementSibling;
+  expect(notice.textContent).toBe(status.textContent);
+  expect(notice.hidden).toBe(false);
+  expect(preference.getAttribute("aria-describedby")).toBe(`${hint} ${notice.id}`);
   fireEvent.change(preference, { target: { value: "workspace" } });
   await app.finishWindowWrites();
   expect(save.mock.calls).toEqual([["workspace"], ["workspace"]]);
   expect(preference.value).toBe("workspace");
   expect(status.textContent).toBe("");
+  expect(notice.hidden).toBe(true);
+  expect(preference.getAttribute("aria-describedby")).toBe(hint);
 });
 
 it("defers startup presentation while the owner is minimized and reuses the view after restore", async () => {
