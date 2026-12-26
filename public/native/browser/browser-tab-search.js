@@ -9,12 +9,12 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     node.textContent = text;
     return node;
   };
-  const dialog = element("dialog", "browser-tab-search-dialog ui-panel");
+  const dialog = element("dialog", "browser-tab-search-dialog browser-tab-lookup ui-panel");
   const heading = closed ? t("Search closed tabs") : t("Search tabs");
   dialog.setAttribute("aria-label", heading);
   const input = element("input", "ui-input");
   input.type = "search";
-  input.placeholder = t("Search tab titles or addresses");
+  input.placeholder = t("Search titles, groups or addresses");
   input.setAttribute("aria-label", input.placeholder);
   const results = element("div", "browser-tab-search-results");
   const message = element("p", "browser-tab-search-status");
@@ -46,23 +46,39 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
 
   function render() {
     const words = input.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-    matches = getTabs().filter(tab => {
+    const tabs = getTabs();
+    matches = tabs.map((tab, index) => ({ tab, position: index + 1 })).filter(({ tab }) => {
       const text = `${tab.group?.name ?? ""} ${tab.title ?? ""} ${tab.url}`.toLocaleLowerCase();
       return words.every(word => text.includes(word));
     });
     results.replaceChildren();
-    message.textContent = matches.length ? "" : t("No matching tabs");
+    const count = `${matches.length} / ${tabs.length}`;
+    message.textContent = matches.length
+      ? [count, closed ? t("Newest first") : ""].filter(Boolean).join(" · ")
+      : t("No matching tabs");
     const active = getActive();
-    for (const tab of matches) {
-      const title = element("span", "browser-tab-search-title", tab.title || tab.url);
+    for (const { tab, position } of matches) {
+      const title = element("bdi", "browser-tab-search-title", tab.title || tab.url);
+      const line = element("span", "browser-tab-search-name");
+      if (tab.group?.name) {
+        const group = element("bdi", "browser-tab-search-group", tab.group.name);
+        group.title = tab.group.name;
+        line.append(group);
+      }
+      line.append(title);
       const url = element("span", "browser-tab-search-url", tab.url);
+      url.dir = "ltr";
       const details = element("span", "browser-tab-search-details");
-      details.append(title, url);
+      details.append(line, url);
       const button = element("button", "ui-button ui-button--ghost browser-tab-search-result");
       button.type = "button";
       button.title = tab.url;
-      if (tab.id === active) button.setAttribute("aria-current", "true");
-      button.append(createBrowserTabIcon(tab.url, getIcon(tab.id)), details);
+      if (!closed && tab.id === active) {
+        button.setAttribute("aria-current", "true");
+        line.append(element("span", "browser-tab-search-current", t("Current")));
+      }
+      const ordinal = element("span", "browser-tab-search-position", String(position));
+      button.append(ordinal, createBrowserTabIcon(tab.url, getIcon(tab.id)), details);
       button.addEventListener("click", () => void choose(tab.id));
       results.append(button);
     }
@@ -71,12 +87,14 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
 
   input.addEventListener("input", render);
   dialog.addEventListener("keydown", event =>
-    handleTabSearchKey(event, input, results, () => void choose(matches[0]?.id)));
+    handleTabSearchKey(event, input, results, () => void choose(matches[0]?.tab.id)));
   dialog.addEventListener("close", () => {
     dialog.remove();
     onClose(chosen);
   }, { once: true });
-  dialog.append(element("h2", "", heading), input, results, message, close);
+  const footer = element("footer", "browser-tab-search-footer");
+  footer.append(message, close);
+  dialog.append(element("h2", "", heading), input, results, footer);
   document.body.append(dialog);
   render();
   dialog.showModal();

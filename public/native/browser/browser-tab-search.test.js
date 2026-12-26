@@ -48,6 +48,37 @@ it("filters across title and address and switches by the exact tab identity", as
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
 });
 
+it.each([false, true])("keeps group and original position visible after filtering equal titles and URLs (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const common = { title: "Guide", url: "https://docs.example/guide" };
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => closed ? null : "second", getIcon: () => undefined,
+    getTabs: () => [
+      { ...common, id: "first", group: { id: "a", name: "Travel" } },
+      { ...common, id: "second", group: { id: "b", name: "Work" } },
+      { ...common, id: "third", group: { id: "c", name: "Work" } },
+    ],
+  });
+  const input = getByRole(dialog, "searchbox");
+  const status = getByRole(dialog, "status");
+  expect(input.placeholder).toBe(t("Search titles, groups or addresses"));
+  expect(dialog.textContent).toContain("Travel");
+  expect(status.textContent).toContain("3 / 3");
+  if (closed) expect(status.textContent).toContain(t("Newest first"));
+  fireEvent.input(input, { target: { value: "work guide" } });
+  const rows = [...dialog.querySelectorAll(".browser-tab-search-result")];
+  expect(rows).toHaveLength(2);
+  expect(status.textContent).toContain("2 / 3");
+  expect(rows.map(row => row.querySelector(".browser-tab-search-position").textContent)).toEqual(["2", "3"]);
+  expect(rows.map(row => row.querySelector(".browser-tab-search-group").textContent)).toEqual(["Work", "Work"]);
+  expect(rows[0].title).toBe(common.url);
+  expect(rows[0].textContent.includes(t("Current"))).toBe(!closed);
+  expect(rows[0].hasAttribute("aria-current")).toBe(!closed);
+  fireEvent.click(rows[1]);
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("third"));
+});
+
 it.each([false, true])("moves the actual focused result by page and to both ends (closed: %s)", async closed => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined);
