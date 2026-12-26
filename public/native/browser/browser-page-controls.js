@@ -30,14 +30,27 @@ export function createBrowserPageControls({ getTab, read, change, isPdf = () => 
   pdfHelp.hidden = true;
   const button = (text, name, action) => {
     const button = document.createElement("button");button.type = "button";button.className = "ui-button ui-button--secondary";button.textContent = text;button.title = t(name);button.setAttribute("aria-label", t(name));
-    button.addEventListener("click", () => void run(action));return button;
+    button.addEventListener("click", () => void run(button, action));return button;
   };
-  async function run(action) {
-    if (busy || !current) return;const selected = current;
+  async function run(source, action) {
+    if (busy || !current) return;
+    const selected = current, start = generation;
+    // Disabling a focused fieldset sends focus to the document in Chromium,
+    // so Escape would no longer reach the open menu during the update.
+    const menu = source.closest("details[open]");
+    const trigger = document.activeElement === source && menu?.querySelector(":scope > summary");
+    if (trigger) trigger.focus({ preventScroll: true });
     busy = true;group.disabled = true;message.textContent = "";
     try { await change(selected.id, action(selected)); }
     catch (error) { if (current === selected) message.textContent = t(String(error?.message ?? error)); }
-    finally { busy = false;await refresh(false); }
+    finally {
+      busy = false;
+      await refresh(false);
+      if (trigger && menu.open && document.activeElement === trigger && generation === start + 1 &&
+          current?.id === selected.id && !source.closest("[hidden]")) {
+        (source.disabled ? reset : source).focus({ preventScroll: true });
+      }
+    }
   }
   const smaller = button("−", "Zoom out", tab => ({ kind: "zoom", value: nextPageZoom(tab.zoom, -1) }));
   const reset = button("100%", "Reset page zoom", () => ({ kind: "zoom", value: 1 }));
