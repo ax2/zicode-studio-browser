@@ -13,7 +13,9 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body {margin:0; height:100dvh; display:flex; flex-direction:column}
-#devbar {display:flex; align-items:center; padding:10px 16px; color:#c9dedf; gap:18px; background:#143038; font-size:13px; flex-wrap:wrap}
+#devbar {display:flex; align-items:center; padding:var(--space-2) var(--space-4); color:#c9dedf; gap:var(--space-1) var(--space-4); background:#143038; font-size:var(--font-size-sm); flex-wrap:wrap}
+#notice:empty {display:none}
+#notice {overflow-wrap:anywhere}
 #devbar strong, #lang {color:white}
 #lang {margin-left:auto}
 #app {flex:1; display:flex; min-height:0; padding:6px}
@@ -47,3 +49,38 @@ dialog::backdrop {background:#13303d47}
 .browser-assistant .ui-toolbar {display:flex; gap:var(--space-2); align-items:center}
 .browser-assistant .ui-toolbar button {white-space:normal}
 .browser-assistant .hidden {display:none}
+
+@media (max-width: 50rem) {
+  #devbar {padding:var(--space-1) var(--space-2)}
+  #devbar strong, #lang {order:-1}
+  #mode, #notice {flex-basis:100%}
+}
+/* The offline workspace has no WebView2 file picker. */
+.studio-browser .browser-file-picker-space {display:none}
+.browser-navigation {flex-wrap:wrap}
+.browser-address {flex-basis:calc(var(--space-12) * 3)}
+.browser-profile-identity {flex-shrink:0}
+@supports (top: anchor(bottom)) {
+  .browser-options > summary {anchor-name:--options-trigger}
+  .browser-options-panel {
+    position:fixed;
+    inset-block:calc(anchor(--options-trigger bottom) + var(--space-1)) var(--space-2);
+    inset-inline-end:anchor(--options-trigger right);
+  }
+}
+@container (max-width: 600px) {
+  .browser-navigation {grid-template-columns:repeat(3, auto) minmax(0, 1fr) auto auto}
+  .browser-address {grid-column-end:-3}
+  .browser-go {grid-column:-3 / -2}
+  .browser-profile-identity {grid-area:1 / -2 / 2 / -1; max-width:none}
+}
+@container (max-width: 22rem) {
+  .browser-navigation > button:not(.browser-go),
+  .browser-footer > button {padding-inline:var(--space-1)}
+}
+@media (max-height: 26rem) {
+  .demo-page {padding-block:var(--space-1); gap:var(--space-1)}
+  .demo-page small {display:none}
+  .demo-page p {margin:0}
+  .demo-page > div > button {padding-block:var(--space-1)}
+}

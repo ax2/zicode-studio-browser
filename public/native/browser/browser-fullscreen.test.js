@@ -33,3 +33,71 @@ it("ignores an old resize read when a later fullscreen command has already compl
   const read = h.view.refresh(); await h.view.toggle(); release({ fullscreen: false }); await read;
   expect(h.view.exit.hidden).toBe(false); expect(h.view.element.getAttribute("aria-pressed")).toBe("true");
 });
+
+it("observes browser exits even if the document does not resize", async () => {
+  let state = true;
+  const h = setup({ control: vi.fn(async () => ({ fullscreen: state })) });
+  await h.view.refresh();
+  expect(h.view.exit.hidden).toBe(false);
+  state = false;
+  document.dispatchEvent(new Event("fullscreenchange"));
+  await waitFor(() => expect(h.view.exit.hidden).toBe(true));
+  expect(h.view.element.getAttribute("aria-pressed")).toBe("false");
+  expect(h.control.mock.calls.every(([request]) => request.enabled === undefined)).toBe(true);
+});
+
+it("rechecks a browser exit that happens while layout is settling", async () => {
+  let finish, state = false;
+  const h = setup({
+    control: vi.fn(async request => {
+      state = request.enabled ?? state;
+      return { fullscreen: state };
+    }),
+    afterChange: () => new Promise(resolve => { finish = resolve; }),
+  });
+  const entering = h.view.toggle();
+  await waitFor(() => expect(h.view.exit.hidden).toBe(false));
+  state = false;
+  document.dispatchEvent(new Event("fullscreenchange"));
+  finish();
+  await entering;
+  await waitFor(() => expect(h.view.exit.hidden).toBe(true));
+  expect(h.control.mock.calls.filter(([request]) => request.enabled !== undefined)).toHaveLength(1);
+});
+
+it("clears a rejected entry only after the requested state becomes active", async () => {
+  let state = false, denied = true;
+  const clearError = vi.fn();
+  const h = setup({
+    clearError,
+    control: async ({ enabled }) => {
+      if (enabled && denied) throw Error("Entry refused");
+      state = enabled ?? state;
+      return { fullscreen: state };
+    },
+  });
+  await expect(h.view.toggle()).rejects.toThrow("Entry refused");
+  await h.view.refresh();
+  expect(clearError).not.toHaveBeenCalled();
+  denied = false;
+  await h.view.toggle();
+  await h.view.refresh();
+  expect(clearError).toHaveBeenCalledExactlyOnceWith("Entry refused");
+});
+
+it("forgets an exit error when the browser exits on its own", async () => {
+  let state = true;
+  const clearError = vi.fn();
+  const h = setup({
+    clearError,
+    control: async ({ enabled }) => {
+      if (enabled === false) throw Error("Exit refused");
+      return { fullscreen: state };
+    },
+  });
+  await expect(h.view.toggle()).rejects.toThrow("Exit refused");
+  expect(clearError).not.toHaveBeenCalled();
+  state = false;
+  document.dispatchEvent(new Event("fullscreenchange"));
+  await waitFor(() => expect(clearError).toHaveBeenCalledExactlyOnceWith("Exit refused"));
+});
