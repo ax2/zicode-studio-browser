@@ -3,8 +3,14 @@ import { sampleLinks, sampleText } from "./samples.js";
 import { chooseBookmarkFile } from "./bookmark-import.js";
 import { downloadBookmarks } from "./bookmark-export.js";
 
+import { zoomSteps } from "../public/native/browser/browser-page-controls.js";
+
+function validZoom(value) {
+  return Number.isFinite(value) && value >= zoomSteps[0] && value <= zoomSteps.at(-1);
+}
+
 // Exercise the real shell without sending a navigation or search to the network.
-export function createHost(library, render, report, { zh = true } = {}) {
+export function createHost(library, render, report, { zh = true, onZoom = () => {} } = {}) {
   const pages = new Map();
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
   const find = createSampleFind();
@@ -68,7 +74,7 @@ export function createHost(library, render, report, { zh = true } = {}) {
       case "status": return { surfaceRevision: 0, tabs: [] };
       case "fullscreen": return req.enabled === undefined ? { fullscreen: false } : unsupported();
       case "create":
-        pages.set(req.tabId, { index: -1, urls: [], zoom: req.zoom, muted: req.muted });
+        pages.set(req.tabId, { index: -1, urls: [], zoom: validZoom(req.zoom) ? req.zoom : 1, muted: req.muted });
         return navigate(req.tabId, req.url, req.restore ? "restore" : "create");
       case "close":
         find.clear(tab);
@@ -80,7 +86,12 @@ export function createHost(library, render, report, { zh = true } = {}) {
         if (!["back","forward","reload","stop"].includes(req.action)) return unsupported();
         return navigate(tab, null, req.action);
       case "url": return { url: pages.get(tab).url };
-      case "present": active = tab; show(); return;
+      case "present":
+        if (!pages.has(tab)) throw Error("Unknown tab");
+        active = tab;
+        onZoom(pages.get(tab).zoom);
+        show();
+        return;
       case "hide": active = null; show(); return;
       case "menuLanguage": case "focusChrome": return;
       case "focusPage":
@@ -89,7 +100,11 @@ export function createHost(library, render, report, { zh = true } = {}) {
       case "findStart": case "findStep": case "findStatus": case "findStop":
         return find.control(req, active, sampleText(pages.get(tab)?.url, zh), view);
       case "setZoom":
+        if (!validZoom(req.zoom)) throw Error("Invalid page zoom");
         pages.get(tab).zoom = req.zoom;
+        // Keep the live field and its selection. Changes made while a menu
+        // hides the page are applied the next time that tab is presented.
+        if (tab === active) onZoom(req.zoom);
         return control({ kind: "pageSettings", tab });
       case "setMuted":
         pages.get(tab).muted = req.muted;
