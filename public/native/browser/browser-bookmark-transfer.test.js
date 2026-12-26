@@ -107,7 +107,7 @@ it("skips each duplicate once, keeping the first new URL, distinct fragments and
   const skip = getByRole(preview, "checkbox", { name: t("Skip duplicate URLs") });
   expect(skip.checked).toBe(false);
   skip.click();
-  expect(preview.textContent).toContain(t("Skipping {count} links ({saved} already bookmarked, {file} repeated in this file).")
+  expect(preview.textContent).toContain(t("Duplicates to skip: {count} ({saved} already bookmarked, {file} repeated in this file).")
     .replace("{count}", "3").replace("{saved}", "1").replace("{file}", "2"));
   expect(preview.textContent).toContain(t("Import {bookmarks} bookmarks and {folders} folders into a new folder.")
     .replace("{bookmarks}", "2").replace("{folders}", "1"));

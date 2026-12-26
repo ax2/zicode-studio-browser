@@ -86,7 +86,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
       summary.textContent = t("Import {bookmarks} bookmarks and {folders} folders into a new folder.")
         .replace("{bookmarks}", String(selected.length)).replace("{folders}", String(result.folders.length));
       duplicates.textContent = skip.checked
-        ? t("Skipping {count} links ({saved} already bookmarked, {file} repeated in this file).")
+        ? t("Duplicates to skip: {count} ({saved} already bookmarked, {file} repeated in this file).")
           .replace("{count}", String(withinFile + alreadySaved))
           .replace("{saved}", String(alreadySaved)).replace("{file}", String(withinFile))
         : t("Duplicate links to keep: {count}.").replace("{count}", String(withinFile + alreadySaved));
