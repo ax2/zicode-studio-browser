@@ -49,6 +49,15 @@ try {
     assert.equal(page.entries[0].title,tab.title);
     await call({kind:"history",request:{kind:"clear",throughId:page.latestId}});
     assert.equal((await call(history)).data.entries.length,0);
+    const record = async title => (await call({ kind: "visit", url: tab.url, title })).data;
+    const first = await record("调试一");
+    await record("调试二");
+    const third = await record("调试三");
+    const remove = ids => call({ kind: "history", request: { kind: "removeSelected", ids } });
+    assert.equal((await remove([first, page.latestId])).error, "Selected visits changed. Cancel and refresh history.");
+    assert.equal((await call(history)).data.entries.length, 3);
+    const remaining = (await remove([third, first])).data.entries;
+    assert.deepEqual(remaining.map(visit => visit.title), ["调试二"]);
     const second = { ...tab, id: "422fbdad-1242-45a1-96ff-5c0a41e699a0", url: "https://studio.example/second" };
     const both = { ...save, expectedRevision: 1, tabs: [tab, second] };
     assert.equal((await call({ ...both, tabs: [tab, tab] })).error, "invalid_tab");
@@ -60,6 +69,8 @@ try {
   });
   await session(async call => {
     const { session } = (await call({ kind: "state" })).data;
+    assert.deepEqual((await call(history)).data.entries.map(visit => visit.title), ["调试二"]);
+    assert.equal((await call({kind:"bookmarks",request:{kind:"list"}})).data.bookmarks[0].url,tab.url);
     assert.equal(session.closedTabs.length, 2);
     const [older, latest] = session.closedTabs;
     assert.equal(older.tab.url, tab.url);

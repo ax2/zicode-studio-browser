@@ -24,6 +24,69 @@ fn add(store: &mut Store, owner: &str, title: &str) {
         )
         .unwrap();
 }
+
+fn remove_selected(ids: &[i64]) -> Request {
+    serde_json::from_value(serde_json::json!({"kind":"removeSelected", "ids":ids})).unwrap()
+}
+
+#[test]
+fn remove_selected_preserves_other_visits_and_newer_writes_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    for _ in 0..53 {
+        add(&mut store, "one", "Same page");
+    }
+    let first = list(&mut store, "one", "", None);
+    let tail = list(&mut store, "one", "", first.next_before);
+    let selected = [first.entries[0].id, tail.entries[1].id];
+    add(&mut store, "two", "Different profile");
+    add(&mut store, "one", "Newer");
+    let receipt = store.history("one", remove_selected(&selected)).unwrap();
+    assert_eq!(receipt.entries[0].title, "Newer");
+    assert_eq!(receipt.latest_id, receipt.entries[0].id);
+    drop(store);
+    let mut store = Store::open(root.path()).unwrap();
+    let restored = list(&mut store, "one", "", None);
+    assert_eq!(restored.entries, receipt.entries);
+    let remaining = list(&mut store, "one", "", restored.next_before);
+    let mut expected = first.entries[1..].to_vec();
+    expected.extend([tail.entries[0].clone(), tail.entries[2].clone()]);
+    let mut actual = restored.entries[1..].to_vec();
+    actual.extend(remaining.entries);
+    assert_eq!(actual, expected);
+    assert_eq!(list(&mut store, "two", "", None).entries.len(), 1);
+}
+
+#[test]
+fn remove_selected_rolls_back_the_whole_request_on_a_missing_or_foreign_visit() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    add(&mut store, "a", "Retained");
+    add(&mut store, "b", "Other owner");
+    let before = list(&mut store, "a", "", None);
+    let own = before.latest_id;
+    let foreign = list(&mut store, "b", "", None).latest_id;
+    add(&mut store, "a", "Removed elsewhere");
+    let stale = list(&mut store, "a", "", None).latest_id;
+    let mut peer = Store::open(root.path()).unwrap();
+    peer.history("a", Request::Remove { id: stale }).unwrap();
+    for ids in [
+        vec![],
+        vec![own, own],
+        vec![own, 0],
+        vec![own, -1],
+        vec![own, foreign],
+        vec![own, stale],
+    ] {
+        assert!(store.history("a", remove_selected(&ids)).is_err());
+        assert_eq!(list(&mut peer, "a", "", None).entries, before.entries);
+        assert_eq!(list(&mut peer, "b", "", None).latest_id, foreign);
+    }
+    assert!(serde_json::from_value::<Request>(serde_json::json!({
+        "kind": "removeSelected", "ids": [own], "owner": "b"
+    }))
+    .is_err());
+}
 #[test]
 fn late_title_is_scoped_to_one_visit_and_never_restores_deleted_history() {
     let dir = tempfile::tempdir().unwrap();
