@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createTabMatcher } from "./browser-tab-match.js";
 import { handleTabSearchKey } from "./browser-tab-search-keys.js";
@@ -83,6 +84,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     results.scrollTop = 0;
   }
 
+  closeOnSearchEscape(dialog, input);
   input.addEventListener("input", render);
   dialog.addEventListener("keydown", event =>
     handleTabSearchKey(event, input, results, () => void choose(matches[0]?.tab.id)));

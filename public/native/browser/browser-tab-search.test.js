@@ -173,6 +173,25 @@ it.each(["Enter", "ArrowDown", "ArrowUp"])("leaves the IME's trailing %s at the 
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
 });
 
+it.each([false, true])("cancels a filtered search with one Escape outside composition (closed=%s)", closed => {
+  mockDialog();
+  const onSelect = vi.fn(), onClose = vi.fn();
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => [{ id: "guide", title: "Guide", url: "https://docs.example" }],
+    getActive: () => null, getIcon: () => undefined, onSelect, onClose,
+  });
+  const input = getByRole(dialog, "searchbox");
+  fireEvent.input(input, { target: { value: "Guide" } });
+  expect(fireEvent.keyDown(input, { key: "Escape", isComposing: true })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: "Escape", keyCode: 229 })).toBe(true);
+  expect(dialog.open).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+  expect(dialog.isConnected).toBe(false);
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(onSelect).not.toHaveBeenCalled();
+});
+
 it("removes a closed result without selecting another tab or losing the query", async () => {
   mockDialog();
   const popup = { id: "popup", title: "Reference popup", url: "https://example.test/popup" };
