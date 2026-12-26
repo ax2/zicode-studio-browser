@@ -1,13 +1,16 @@
+import { createSampleFind } from "./sample-find.js";
 import { sampleLinks, sampleText } from "./samples.js";
 
 // Exercise the real shell without sending a navigation or search to the network.
 export function createHost(library, render, report, { zh = true } = {}) {
   const pages = new Map();
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
-  let active, emit = () => {}, sequence = 0;
+  const find = createSampleFind();
+  let active, view, emit = () => {}, sequence = 0;
   function show() {
     const page = pages.get(active);
-    render(page?.url, page?.range);
+    view = render(page?.url, page?.range);
+    find.present(active, view);
   }
   const unsupported = () => {
     report("此操作需要桌面端 · Desktop only");
@@ -26,6 +29,7 @@ export function createHost(library, render, report, { zh = true } = {}) {
       page.urls.splice(++page.index, Infinity, url);
     }
     page.url = page.urls[page.index];
+    find.clear(tab);
     page.range = { start: 0, end: 0 };
     const title = page.url === "about:blank" ? "Studio" : new URL(page.url).hostname;
     const send = (kind, data = {}) => emit({ payload: { kind, tab, ...data } });
@@ -65,6 +69,7 @@ export function createHost(library, render, report, { zh = true } = {}) {
         pages.set(req.tabId, { index: -1, urls: [], zoom: req.zoom, muted: req.muted });
         return navigate(req.tabId, req.url, req.restore ? "restore" : "create");
       case "close":
+        find.clear(tab);
         pages.delete(tab);
         if (active === tab) { active = null; show(); }
         return;
@@ -75,7 +80,12 @@ export function createHost(library, render, report, { zh = true } = {}) {
       case "url": return { url: pages.get(tab).url };
       case "present": active = tab; show(); return;
       case "hide": active = null; show(); return;
-      case "menuLanguage": case "focusChrome": case "focusPage": return;
+      case "menuLanguage": case "focusChrome": return;
+      case "focusPage":
+        if (active === tab) view?.focus?.();
+        return;
+      case "findStart": case "findStep": case "findStatus": case "findStop":
+        return find.control(req, active, sampleText(pages.get(tab)?.url, zh), view);
       case "setZoom":
         pages.get(tab).zoom = req.zoom;
         return control({ kind: "pageSettings", tab });

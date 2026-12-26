@@ -1,3 +1,5 @@
+import { bindSampleSelection } from "./sample-selection.js";
+
 // The rendered page and the isolated host read the same fixed examples, never the shell DOM.
 export function sampleLinks(zh) {
   return [
@@ -33,22 +35,25 @@ export function selectableSample(text, range, zh) {
   field.rows = 4;
   field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
   field.value = text;
-  field.setSelectionRange(range.start, range.end);
+  field.setSelectionRange(range.start, range.end, range.direction);
+  const countCharacters = bindSampleSelection(field, remember);
   const controls = document.createElement("div");
   const status = document.createElement("output");
   const toggle = document.createElement("button");
   toggle.type = "button";
   function update() {
-    const length = range.end - range.start;
+    const length = countCharacters(range.start, range.end);
     status.textContent = length
       ? (zh ? `已选 ${length} 个字符，读取网页后可查看` : `${length} ${length === 1 ? "character" : "characters"} selected. Choose Read page to review.`)
-      : (zh ? "拖动或按住 Shift 加方向键选择文字" : "Drag or use Shift + arrow keys to select text.");
+      : (zh ? "拖动或按 Shift + ← / → 选择文字" : "Drag or use Shift + ← / → to select text.");
     toggle.textContent = length ? (zh ? "清除选区" : "Clear selection") : (zh ? "选取首句" : "Select first sentence");
   }
   function remember() {
-    if (!section.isConnected || (range.start === field.selectionStart && range.end === field.selectionEnd)) return;
+    if (!section.isConnected || (range.start === field.selectionStart && range.end === field.selectionEnd &&
+      range.direction === field.selectionDirection)) return;
     range.start = field.selectionStart;
     range.end = field.selectionEnd;
+    range.direction = field.selectionDirection;
     update();
   }
   for (const type of ["select", "selectionchange", "keyup", "pointerup"]) field.addEventListener(type, remember);

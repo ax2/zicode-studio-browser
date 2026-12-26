@@ -1,9 +1,11 @@
 import "../public/native/browser/browser-app.css";
 import "../public/native/browser/browser-downloads.css";
 import "./shell.css";
+import "./sample-find.css";
 import { setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
+import { createSampleView } from "./sample-find.js";
 import { memory, native } from "./library.js";
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 
@@ -46,6 +48,7 @@ function render(url, range) {
   }
   panel.replaceChildren(label, heading, detail, links);
   host.append(panel);
+  if (text) return createSampleView(detail.querySelector("textarea"));
 }
 const app = setupBrowserApp({
   ...createHost(persistent ? native : memory(), render, report, { zh }),
