@@ -115,6 +115,33 @@ it.each([false, true])("moves the actual focused result by page and to both ends
   await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("11"));
 });
 
+it.each([false, true])("finds a readable path without changing the stored location (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const url = "https://guides.example/%E8%AE%BE%E8%AE%A1/%E6%8C%87%E5%8D%97";
+  const tabs = [
+    { id: "a", title: "Docs", url, group: { name: "Notes" } },
+    { id: "b", title: "Docs", url, group: { name: "Work" } },
+    { id: "c", title: "Docs", url: "https://guides.example/%ZZ" },
+  ];
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => tabs, onSelect, onClose: vi.fn(), getIcon: () => undefined, getActive: () => null,
+  });
+  const input = getByRole(dialog, "searchbox");
+  const search = value => fireEvent.input(input, { target: { value } });
+  search("设计");
+  expect(getByRole(dialog, "status").textContent).toContain("2 / 3");
+  search("work 指南");
+  const result = dialog.querySelector(".browser-tab-search-result");
+  expect(result.title).toBe(url);
+  expect(result.textContent).toContain("https://guides.example/设计/指南");
+  search("WORK %e6%8c%87");
+  expect(dialog.querySelectorAll(".browser-tab-search-result")).toHaveLength(1);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("b"));
+  expect(tabs[1].url).toBe(url);
+});
+
 it.each(["Enter", "ArrowDown", "ArrowUp"])("leaves the IME's trailing %s at the search input", async key => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined);

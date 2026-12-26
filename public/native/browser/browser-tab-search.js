@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
+import { createTabMatcher } from "./browser-tab-match.js";
 import { handleTabSearchKey } from "./browser-tab-search-keys.js";
 
 export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, onClose, closed = false }) {
@@ -22,6 +23,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   const close = element("button", "ui-button ui-button--secondary ui-button--sm", t("Close"));
   close.type = "button";
   close.addEventListener("click", () => dialog.close());
+  const match = createTabMatcher();
   let matches = [], chosen, busy = false;
 
   async function choose(id) {
@@ -45,19 +47,15 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   }
 
   function render() {
-    const words = input.value.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
     const tabs = getTabs();
-    matches = tabs.map((tab, index) => ({ tab, position: index + 1 })).filter(({ tab }) => {
-      const text = `${tab.group?.name ?? ""} ${tab.title ?? ""} ${tab.url}`.toLocaleLowerCase();
-      return words.every(word => text.includes(word));
-    });
+    matches = match(tabs, input.value);
     results.replaceChildren();
     const count = `${matches.length} / ${tabs.length}`;
     message.textContent = matches.length
       ? [count, closed ? t("Newest first") : ""].filter(Boolean).join(" · ")
       : t("No matching tabs");
     const active = getActive();
-    for (const { tab, position } of matches) {
+    for (const { tab, position, address } of matches) {
       const title = element("bdi", "browser-tab-search-title", tab.title || tab.url);
       const line = element("span", "browser-tab-search-name");
       if (tab.group?.name) {
@@ -66,7 +64,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
         line.append(group);
       }
       line.append(title);
-      const url = element("span", "browser-tab-search-url", tab.url);
+      const url = element("span", "browser-tab-search-url", address);
       url.dir = "ltr";
       const details = element("span", "browser-tab-search-details");
       details.append(line, url);

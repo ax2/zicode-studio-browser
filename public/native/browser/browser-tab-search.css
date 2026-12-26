@@ -114,6 +114,12 @@
 
 .browser-tab-search-footer > .ui-button { margin-inline-start: auto; flex-shrink: 0; }
 
+@media (max-width: 24rem) {
+  .browser-tab-lookup[open] { padding-inline: var(--space-2); }
+  .browser-tab-search-results .browser-tab-search-result { gap: var(--space-1); }
+  .browser-tab-search-position { min-width: var(--space-4); }
+}
+
 .browser-tab-search-dialog > .ui-button {
   margin-block-start: var(--space-2);
 }
