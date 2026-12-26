@@ -1,12 +1,12 @@
 import { t } from "../studio-browser-sdk.js";
 import { showBookmarkOrder } from "./browser-bookmark-order.js";
+import { createBookmarkPages } from "./browser-bookmark-pages.js";
 import { showBookmarkMove } from "./browser-bookmark-move.js";
 import { createBookmarkDraftGuard } from "./browser-bookmark-draft.js";
 import { createBookmarkTransfer } from "./browser-bookmark-transfer.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
-import { bookmarkResults, createBookmarkFolderIndex, folderOptions, nextBookmarkPosition, removeBookmarkFolder } from "./browser-bookmarks-data.js";
-import { createBookmarkPages } from "./browser-bookmark-pages.js";
+import { bookmarkUrlKey, createBookmarkFolderIndex, folderOptions, nextBookmarkPosition, orderBookmarkRows, removeBookmarkFolder } from "./browser-bookmarks-data.js";
 
 export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkWindow, editCurrent = false, editShortcut = false, onOpen, onClose }) {
   let library = { revision: 0, folders: [], bookmarks: [] }, editing = null, filter = "*", query = "", busy = false;
@@ -305,4 +305,30 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     if (addCurrent) addCurrent.disabled = false;
   });
   return dialog;
+}
+
+function bookmarkResults(library, index, filter, term, view) {
+  const inView = parent => filter === "*" || (parent ?? "") === filter ||
+    Boolean(term && (filter === "" || index.path(parent).some(folder => folder.id === filter)));
+  const matches = b => inView(b.folderId) && (!term || `${b.title} ${b.url}`.toLocaleLowerCase().includes(term));
+  if (view === "duplicates") {
+    // A matching entry brings its whole group into view, including other folders.
+    const groups = new Map();
+    for (const bookmark of library.bookmarks) {
+      const key = bookmarkUrlKey(bookmark);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(bookmark);
+    }
+    return Array.from(groups.values()).filter(group => group.length > 1 && group.some(matches)).flat();
+  }
+  const rows = library.folders
+    .filter(f => inView(f.parentId) && f.title.toLocaleLowerCase().includes(term))
+    .concat(library.bookmarks.filter(matches));
+  // Positions are relative to one folder, not a flat search across the library.
+  if (filter !== "*" && !term) rows.sort(orderBookmarkRows);
+  if (view === "url" || view === "title") {
+    const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true });
+    rows.sort((a, b) => collator.compare(a[view] ?? "", b[view] ?? ""));
+  }
+  return rows;
 }

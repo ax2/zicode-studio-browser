@@ -4,32 +4,6 @@ export function bookmarkUrlKey(bookmark) {
   return new URL(bookmark.url).href;
 }
 
-export function bookmarkResults(library, index, filter, term, view) {
-  const inView = parent => filter === "*" || (parent ?? "") === filter ||
-    Boolean(term && (filter === "" || index.path(parent).some(folder => folder.id === filter)));
-  const matches = b => inView(b.folderId) && (!term || `${b.title} ${b.url}`.toLocaleLowerCase().includes(term));
-  if (view === "duplicates") {
-    // A matching entry brings its whole group into view, including other folders.
-    const groups = new Map();
-    for (const bookmark of library.bookmarks) {
-      const key = bookmarkUrlKey(bookmark);
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(bookmark);
-    }
-    return Array.from(groups.values()).filter(group => group.length > 1 && group.some(matches)).flat();
-  }
-  const rows = library.folders
-    .filter(f => inView(f.parentId) && f.title.toLocaleLowerCase().includes(term))
-    .concat(library.bookmarks.filter(matches));
-  // Positions are relative to one folder, not a flat search across the library.
-  if (filter !== "*" && !term) rows.sort(orderBookmarkRows);
-  if (view === "url" || view === "title") {
-    const collator = new Intl.Collator(document.documentElement.lang || undefined, { numeric: true });
-    rows.sort((a, b) => collator.compare(a[view] ?? "", b[view] ?? ""));
-  }
-  return rows;
-}
-
 // A literal folder name must not look like a path, a built-in location or a sibling number.
 export function bookmarkFolderLabel(title) {
   return title === t("Bookmarks root") || title === t("All bookmarks") ||
