@@ -42,6 +42,20 @@ export function createVisitHistory() {
         if (!Number.isSafeInteger(change.id) || change.id <= 0) throw Error("Invalid history entry");
         entries = entries.filter(row => row.id !== change.id);
         break;
+      case "removeSelected": {
+        const { ids } = change;
+        if (!Array.isArray(ids) || !ids.length || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+          throw Error("Invalid history selection");
+        }
+        const selected = new Set(ids);
+        if (selected.size !== ids.length) throw Error("Invalid history selection");
+        const remaining = entries.filter(row => !selected.has(row.id));
+        if (entries.length - remaining.length !== ids.length) {
+          throw Error("Selected visits changed. Cancel and refresh history.");
+        }
+        entries = remaining;
+        break;
+      }
       case "clear":
         if (!Number.isSafeInteger(change.throughId) || change.throughId < 0) throw Error("Invalid history boundary");
         entries = entries.filter(row => row.id > change.throughId);

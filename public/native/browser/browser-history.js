@@ -1,11 +1,13 @@
 import { t } from "../studio-browser-sdk.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
+import { selectHistoryVisits } from "./browser-history-selection.js";
 
 export function showBrowserHistory({ invoke, onOpen, onClose }) {
   let page = { entries: [], nextBefore: null, latestId: 0, query: null }, submittedQuery = { query: "" }, busy = false;
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const dialog = el("dialog", "browser-history-dialog ui-panel"); dialog.setAttribute("aria-label", t("Browsing history"));
+  let selection = null;
   const content = el("fieldset", "browser-history-content");
   const message = el("p"); message.setAttribute("role", "status");
   const filter = el("p", "browser-history-filter ui-muted"); filter.hidden = true;
@@ -91,15 +93,21 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
     const result = await request(change);
     if (!dialog.open) return;
     const cleared = change.kind === "clear";
-    message.textContent = t(cleared ? "Browsing history cleared" : "History visit removed");
+    if (change.kind === "removeSelected") {
+      selection = null;
+      showResults();
+      message.textContent = t("Removed {count} selected visits.").replace("{count}", String(change.ids.length));
+    } else message.textContent = t(cleared ? "Browsing history cleared" : "History visit removed");
     // The host returns the updated unfiltered page with the write receipt.
     if (!query.query && !query.filters) {
       applyPage(result, query);
       return;
     }
+    const removed = new Set(change.ids ?? [change.id]);
     const filtered = cleared
       ? { entries: [], latestId: 0, nextBefore: null }
-      : { ...page, entries: page.entries.filter(visit => visit.id !== change.id) };
+      : { ...page, latestId: Math.min(page.latestId, result?.latestId ?? page.latestId),
+        entries: page.entries.filter(visit => !removed.has(visit.id)) };
     applyPage(filtered, query);
     await load(query);
   }
@@ -143,18 +151,47 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
     confirm.hidden = false;
   }, "secondary", () => cancelClear);
   clear.disabled = true;
-  toolbar.append(site, button("Refresh history", () => load(submittedQuery)), clear);
+  const choose = el("button", "ui-button ui-button--secondary", t("Select visits"));
+  choose.type = "button";
+  choose.disabled = true;
+  choose.addEventListener("click", () => {
+    if (busy || selection || !page.entries.length) return;
+    hideClear();
+    message.textContent = "";
+    const scroll = list.scrollTop;
+    selection = selectHistoryVisits({
+      el, button, content, page: () => page, details: visit => visitDetails(visit),
+      loadOlder: () => load(page.query, page.nextBefore),
+      remove: ids => mutateHistory({ kind: "removeSelected", ids }),
+      cancel() {
+        selection = null;
+        message.textContent = "";
+        showResults();
+        render();
+        list.scrollTop = scroll;
+        choose.focus();
+      },
+    });
+  });
+  toolbar.append(site, button("Refresh history", () => load(submittedQuery)), choose, clear);
+  function visitDetails(visit, title = el("span", "browser-history-choice-title", visit.title || visit.url)) {
+    const details = el("span", "browser-history-details");
+    const url = el("span", "browser-history-meta", visit.url);
+    url.title = visit.url;
+    const time = el("time", "browser-history-meta", new Date(visit.visitedAt).toLocaleString());
+    time.dateTime = visit.visitedAt;
+    details.append(title, url, time);
+    return details;
+  }
   function render() {
+    if (selection) return selection.render();
+    choose.disabled = !page.entries.length;
     list.replaceChildren(); clear.disabled = !page.latestId; more.hidden = !page.nextBefore;
     if (!page.entries.length) list.append(el("p", "", t("No browsing history found")));
     for (const visit of page.entries) {
       const row = el("div", "browser-history-row"); row.dataset.visitId = visit.id; row.setAttribute("role", "listitem");
-      const details = el("div", "browser-history-details");
       const title = button("Open visited page", async () => { await onOpen(visit); dialog.close(); });
       title.textContent = visit.title || visit.url; title.title = visit.url; title.setAttribute("aria-label", `${t("Open visited page")}: ${visit.title || visit.url}`);
-      const url = el("span", "browser-history-meta", visit.url); url.title = visit.url;
-      const time = el("time", "browser-history-meta", new Date(visit.visitedAt).toLocaleString()); time.dateTime = visit.visitedAt;
-      details.append(title, url, time);
       const remove = button("Remove visit", () => mutateHistory({ kind: "remove", id: visit.id }));
       remove.setAttribute("aria-label", `${t("Remove visit")}: ${visit.title || visit.url}`);
       const actions = el("div", "ui-toolbar");
@@ -165,14 +202,30 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
         actions.append(same);
       }
       actions.append(createBackgroundOpenButton(visit, { onOpen, run, message }), remove);
-      row.append(details, actions); list.append(row);
+      row.append(visitDetails(visit, title), actions); list.append(row);
     }
   }
   const close = el("button", "ui-button ui-button--secondary", t("Close")); close.type = "button"; close.addEventListener("click", () => dialog.close());
-  content.append(form, filter, toolbar, confirm, list, more);
+  function showResults() {
+    content.replaceChildren(form, filter, toolbar, confirm, list, more);
+    content.scrollTop = 0;
+  }
+  showResults();
   dialog.append(el("h2", "", t("Browsing history")), content, message, close);
+  // A second native dialog cancel can be non-cancelable in Chromium. Handle
+  // keyboard steps here and keep cancel for other platform close gestures.
+  dialog.addEventListener("keydown", event => {
+    if (!selection || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!busy && !event.repeat) selection.escape();
+  });
   dialog.addEventListener("cancel", event => {
-    if (event.cancelable && discardClear()) event.preventDefault();
+    if (!event.cancelable) return;
+    if (selection) {
+      event.preventDefault();
+      if (!busy) selection.escape();
+    } else if (discardClear()) event.preventDefault();
   });
   dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); }, { once: true });
   document.body.append(dialog);

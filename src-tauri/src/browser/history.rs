@@ -29,6 +29,9 @@ pub enum Request {
     Remove {
         id: i64,
     },
+    RemoveSelected {
+        ids: Vec<i64>,
+    },
     Clear {
         #[serde(rename = "throughId")]
         through_id: i64,
@@ -109,6 +112,7 @@ impl Store {
                     .map_err(|e| e.to_string())?;
                 self.history_page(owner, "", None, Filters::default())
             }
+            Request::RemoveSelected { ids } => self.remove_selected_visits(owner, ids),
             Request::Clear { through_id } => {
                 if through_id < 0 {
                     return Err("Invalid history boundary".into());
@@ -123,8 +127,42 @@ impl Store {
             }
         }
     }
+    fn remove_selected_visits(&mut self, owner: &str, ids: Vec<i64>) -> Result<Page, String> {
+        let mut seen = std::collections::HashSet::new();
+        if ids.is_empty() || ids.iter().any(|&id| id <= 0 || !seen.insert(id)) {
+            return Err("Invalid history selection".into());
+        }
+        let tx = self.0.transaction().map_err(|e| e.to_string())?;
+        {
+            let mut remove = tx
+                .prepare("DELETE FROM browser_history WHERE owner=?1 AND id=?2")
+                .map_err(|e| e.to_string())?;
+            for id in ids {
+                // A stale or foreign ID invalidates the whole reviewed set.
+                let count = remove
+                    .execute(params![owner, id])
+                    .map_err(|e| e.to_string())?;
+                if count != 1 {
+                    return Err("Selected visits changed. Cancel and refresh history.".into());
+                }
+            }
+        }
+        let page = Self::read_history_page(&tx, owner, "", None, Filters::default())?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(page)
+    }
     fn history_page(
         &self,
+        owner: &str,
+        query: &str,
+        before: Option<i64>,
+        filters: Filters,
+    ) -> Result<Page, String> {
+        let tx = self.0.unchecked_transaction().map_err(|e| e.to_string())?;
+        Self::read_history_page(&tx, owner, query, before, filters)
+    }
+    fn read_history_page(
+        tx: &rusqlite::Transaction<'_>,
         owner: &str,
         query: &str,
         before: Option<i64>,
@@ -150,7 +188,6 @@ impl Store {
                 .replace('%', "!%")
                 .replace('_', "!_")
         );
-        let tx = self.0.unchecked_transaction().map_err(|e| e.to_string())?;
         let latest_id = tx
             .query_row(
                 "SELECT COALESCE(MAX(id),0) FROM browser_history WHERE owner=?1",

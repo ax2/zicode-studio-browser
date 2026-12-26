@@ -34,6 +34,29 @@ it("searches each history field literally and matches the exact hostname", async
   expect((await list("GUIDE", { filters: { host: "DOCS.EXAMPLE" } })).entries.map(e => e.id)).toEqual([match]);
 });
 
+it("removes only explicit visit IDs and keeps unselected, newer and unrelated visits", async () => {
+  const { visit, send, list } = historyFixture();
+  const first = await visit(), keep = await visit(), second = await visit();
+  const other = await visit("Other", "other.example");
+  const newer = await visit();
+  const receipt = await send({ kind: "removeSelected", ids: [second, first] });
+  expect(receipt.entries.map(e => e.id)).toEqual([newer, other, keep]);
+  expect(receipt.latestId).toBe(newer);
+  expect(await list()).toEqual(receipt);
+});
+
+it("rejects missing, stale, ambiguous and invalid selections without a partial delete", async () => {
+  const { visit, send, list } = historyFixture();
+  const first = await visit(), gone = await visit();
+  await send({ kind: "remove", id: gone });
+  const before = await list();
+  for (const ids of [[], [first, gone], [first, first], [first, -1], [first, 0], [first, "2"], [first, 2.5], null]) {
+    const message = ids?.includes(gone) ? "Selected visits changed" : "Invalid history selection";
+    await expect(send({ kind: "removeSelected", ids })).rejects.toThrow(message);
+    expect(await list()).toEqual(before);
+  }
+});
+
 it("counts matches toward a page and applies inclusive local days before the lookahead", async () => {
   const { visit, list } = historyFixture();
   vi.useFakeTimers({ toFake: ["Date"] });
