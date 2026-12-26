@@ -5,9 +5,9 @@ import "./sample-find.css";
 import { setLocale } from "../public/native/studio-browser-sdk.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 import { createHost } from "./host.js";
-import { createSampleView } from "./sample-find.js";
 import { memory, native } from "./library.js";
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
+import { createSampleView } from "./sample-find.js";
 
 const persistent = import.meta.env.MODE === "native";
 const zh = new URLSearchParams(location.search).get("lang") !== "en";
