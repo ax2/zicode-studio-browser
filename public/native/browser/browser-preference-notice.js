@@ -5,12 +5,21 @@ export function createPreferenceNotice({ controls, report, clearError }) {
   element.className = "browser-preference-error";
   element.id = `browser-preference-error-${crypto.randomUUID()}`;
   element.hidden = true;
+  function describeError(visible) {
+    for (const control of controls) {
+      const ids = new Set(control.getAttribute("aria-describedby")?.match(/\S+/g));
+      if (visible) ids.add(element.id);
+      else ids.delete(element.id);
+      if (ids.size) control.setAttribute("aria-describedby", [...ids].join(" "));
+      else control.removeAttribute("aria-describedby");
+    }
+  }
   return {
     element,
     failed(message) {
       element.textContent = message;
       element.hidden = false;
-      for (const control of controls) control.setAttribute("aria-describedby", element.id);
+      describeError(true);
       report(message);
       if (document.activeElement === document.body || controls.includes(document.activeElement)) {
         element.scrollIntoView?.({ block: "nearest" });
@@ -21,7 +30,7 @@ export function createPreferenceNotice({ controls, report, clearError }) {
       clearError?.(element.textContent);
       element.hidden = true;
       element.textContent = "";
-      for (const control of controls) control.removeAttribute("aria-describedby");
+      describeError(false);
     },
   };
 }

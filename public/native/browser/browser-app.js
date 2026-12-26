@@ -10,6 +10,7 @@ import { createBrowserAddressEditor } from "./browser-address-editor.js";
 import { resolveBrowserAddress } from "./browser-address.js";
 import { createBrowserSearchSettings } from "./browser-search-settings.js";
 import { createBrowserTabLayout } from "./browser-tab-layout.js";
+import { createPreferenceNotice } from "./browser-preference-notice.js";
 import { setupBrowserTabMenu } from "./browser-tab-menu.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
@@ -46,6 +47,7 @@ import { createBrowserNoteWriter } from "./browser-note-snapshot.js";
 const LAUNCHER_PREVIEW_WAIT_MS = 96;
 
 export function setupBrowserApp(options = {}) {
+  const { startupModeHint } = options;
   const { invoke, listen, nativeWindow, nativeSurface = true, notify = () => {}, getTarget = () => null, onPrepareDraft, canOpenDraftConversation, openDraftConversation, onTranslateSelection, onOpenCommandPalette, modelGateway } = { ...browserHost(), ...options };
   let startupState, searchSettings, ordering, tabStripControls, tabMenu, tabSearch, pageControls, find, shortcuts, fullscreen;
   let refreshOpenPageControls, siteSettingsPanel, libraryPanel, readerPanel;
@@ -55,7 +57,7 @@ export function setupBrowserApp(options = {}) {
   let tabs = [], closedTabs = [], active = null, revision = 0, visible = false;
   let initialized = false, initPromise, lastSurface = "", surfaceError = "", saveTail = Promise.resolve();
   let reopeningWindow = false, reopenConfirmation, bookmarkProfile;
-  let savedStartupMode, startupWrites = Promise.resolve(), startupChoice = 0, startupModeError = "";
+  let savedStartupMode, startupWrites = Promise.resolve(), startupChoice = 0, startupNotice;
   let shortcutSurface, openingLocalPdf = false;
   let developerToolsPending = false, developerToolsError = "", refreshDeveloperTools;
   let actionTail = Promise.resolve(), restoreError = "", statusMessage = "";
@@ -122,13 +124,11 @@ export function setupBrowserApp(options = {}) {
           savedStartupMode = mode;
         }
         if (choice !== startupChoice) return;
-        if (startupModeError && statusMessage === startupModeError) setStatus("");
-        startupModeError = "";
+        startupNotice.clear();
       } catch {
         if (choice !== startupChoice) return;
         startup.value = savedStartupMode;
-        startupModeError = t("Startup mode could not be saved. Your previous choice was kept.");
-        report(startupModeError);
+        startupNotice.failed(t("Startup mode could not be saved. Your previous choice was kept."));
       }
     });
   }
@@ -1217,7 +1217,7 @@ export function setupBrowserApp(options = {}) {
     const options = createBrowserOptions(startup, () => act(async () => {
       await syncSurface();
       if (active && pageAvailable(active)) await control({ kind: "action", tab: active, action: "selectAll" });
-    }), { reopen: () => act(() => reopen()), canReopen: () => closedTabs.length > 0, openLocalPdf,
+    }), { reopen: () => act(() => reopen()), canReopen: () => closedTabs.length > 0, openLocalPdf, startupModeHint,
       searchClosedTabs: () => act(() => openTabSearch(options, false, true)),
       windows: (action, windowId) => action === "closed" ? invoke("browser_window_command", { action }) :
         action === "reopen" ? enqueue(() => invoke("browser_window_command", { action, windowId })) :
@@ -1326,6 +1326,7 @@ export function setupBrowserApp(options = {}) {
             const state = await invoke("browser_get_state");
             savedStartupMode = state.startupMode === "workspace" ? "workspace" : "browser";
             startup.value = savedStartupMode;
+            startupNotice.clear();
           }, onClose: () => { tabSearch = null; if (!surfaceUnavailable()) returnFocus.focus({ preventScroll: true }); void run(syncSurface); } });
       }),
       print: () => queuePrint(active),
@@ -1347,7 +1348,8 @@ export function setupBrowserApp(options = {}) {
       },
     });
     tabLayoutInput = layout.input;
-    options.querySelector(".browser-menu-settings").append(layout.label, layout.error);
+    startupNotice = createPreferenceNotice({ controls: [startup], report, clearError: clearPreferenceError });
+    options.querySelector(".browser-menu-settings").append(startupNotice.element, layout.label, layout.error);
     read = makeButton("", readPage); read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
     read.title = t("Read page"); read.setAttribute("aria-label", read.title);
     read.setAttribute("data-i18n-title", "Read page");

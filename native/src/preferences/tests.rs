@@ -2,6 +2,62 @@ use super::*;
 use crate::{Request, Store, OWNER};
 
 #[test]
+fn startup_mode_survives_restart_without_overwriting_other_preferences() {
+    let root = tempfile::tempdir().unwrap();
+    let mut first = Store::open(root.path()).unwrap();
+    let mut second = Store::open(root.path()).unwrap();
+    let initial = first.handle(Request::State {}).unwrap();
+    assert_eq!(initial["startupMode"], "browser");
+    let set = |mode| {
+        serde_json::from_value::<Request>(json!({"kind":"setStartupMode", "mode":mode})).unwrap()
+    };
+    set_engine(&second.0, OWNER, "baidu".into()).unwrap();
+    assert_eq!(first.handle(set("workspace")).unwrap(), "workspace");
+    set_vertical(&second.0, OWNER, true).unwrap();
+    assert_eq!(
+        second.handle(Request::State {}).unwrap()["startupMode"],
+        "workspace"
+    );
+    assert!(read(&first.0, "other", "startupMode").unwrap().is_none());
+    drop(first);
+    drop(second);
+    let mut reopened = Store::open(root.path()).unwrap();
+    let saved = reopened.handle(Request::State {}).unwrap();
+    assert_eq!(saved["session"], initial["session"]);
+    assert_eq!(saved["searchEngine"], "baidu");
+    assert_eq!(saved["verticalTabs"], true);
+    assert_eq!(saved["startupMode"], "workspace");
+    assert!(reopened.handle(set("Workspace")).is_err());
+    assert_eq!(reopened.handle(Request::State {}).unwrap(), saved);
+    assert_eq!(reopened.handle(set("browser")).unwrap(), "browser");
+}
+
+#[test]
+fn bad_startup_choices_fall_back_and_failed_writes_are_not_acknowledged() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    for value in [json!(true), json!(["workspace"]), Value::Null] {
+        let request = json!({"kind":"setStartupMode","mode":value});
+        assert!(serde_json::from_value::<Request>(request).is_err());
+    }
+    write(&store.0, OWNER, "startupMode", "other").unwrap();
+    assert_eq!(
+        store.handle(Request::State {}).unwrap()["startupMode"],
+        "browser"
+    );
+    write(&store.0, OWNER, "startupMode", "workspace").unwrap();
+    store.0.execute_batch("PRAGMA query_only=ON;").unwrap();
+    let request = json!({"kind":"setStartupMode","mode":"browser"});
+    assert!(store
+        .handle(serde_json::from_value(request).unwrap())
+        .is_err());
+    assert_eq!(
+        store.handle(Request::State {}).unwrap()["startupMode"],
+        "workspace"
+    );
+}
+
+#[test]
 fn old_sandboxes_gain_layout_storage_without_changing_existing_data() {
     let root = tempfile::tempdir().unwrap();
     let initial = json!({"revision":7,"tabs":[],"activeTab":null,"closedTabs":[]});

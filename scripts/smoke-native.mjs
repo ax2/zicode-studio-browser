@@ -41,6 +41,8 @@ try {
     assert.equal((await call({kind:"setCustomSearchTemplate",template})).data,template);
     assert.ok((await call({kind:"setCustomSearchTemplate",template:"bad"})).error);
     assert.equal((await call({kind:"setVerticalTabs",vertical:true})).data,true);
+    assert.equal((await call({kind:"setStartupMode",mode:"workspace"})).data,"workspace");
+    assert.equal((await call({kind:"setStartupMode",mode:"invalid"})).error,"invalid_preference");
     assert.equal((await call({kind:"setVerticalTabs",vertical:"false"})).error,"invalid_request");
     assert.equal((await call(save)).data.revision,1);
     assert.equal((await call(save)).error,"stale_session");
@@ -55,6 +57,8 @@ try {
     assert.equal(state.searchEngine,"duckDuckGo");
     assert.equal(state.customSearchTemplate,template);
     assert.equal(state.verticalTabs,true);
+    assert.equal(state.startupMode,"workspace");
+    assert.equal((await call({kind:"setStartupMode",mode:"browser"})).data,"browser");
     assert.equal((await call({kind:"setVerticalTabs",vertical:false})).data,false);
     assert.equal((await call({kind:"removeCustomSearchTemplate"})).data,null);
     assert.equal((await call({kind:"bookmarks",request:{kind:"list"}})).data.bookmarks[0].url,tab.url);
@@ -81,6 +85,7 @@ try {
     const after = (await call({kind:"state"})).data;
     assert.equal(after.customSearchTemplate,null);
     assert.equal(after.verticalTabs,false);
+    assert.equal(after.startupMode,"browser");
     assert.equal(after.searchEngine,"duckDuckGo");
     const restored = (await call({ ...save, expectedRevision: session.revision })).data;
     assert.deepEqual(restored.tabs, [tab]);
@@ -95,7 +100,7 @@ try {
     const closed = (await call({ kind: "save", expectedRevision: opened.revision, tabs: [], activeTab: null })).data;
     assert.deepEqual(closed.closedTabs, batch.slice(2).map((tab, i) => ({ tab, index: i + 2 })));
   });
-  console.log("Verified selective closed-tab recovery, search settings and tab layout across restarts, bookmark and history persistence, stale writes and origin isolation.");
+  console.log("Verified selective closed-tab recovery, startup and search settings and tab layout across restarts, bookmark and history persistence, stale writes and origin isolation.");
 } finally {
   rmSync(directory,{recursive:true,force:true});
 }
