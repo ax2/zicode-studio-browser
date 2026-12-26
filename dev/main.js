@@ -19,17 +19,26 @@ const native = withSessionRecovery(nativeRequest, { bar: byId("devbar"), zh, rel
 byId("lang").href = zh ? "?lang=en" : "?lang=zh-CN";
 byId("lang").textContent = zh ? "English" : "简体中文";
 byId("mode").textContent = (persistent ? "Rust · SQLite" : zh ? "内存模式" : "Memory") +
-  (zh ? " / 离线调试，仅预览草稿，保存笔记需桌面端" : " / Offline sandbox, drafts stay here. Saving notes requires Studio Desktop.");
+  (zh ? " / 离线预览草稿，保存笔记需桌面端" : " / Offline preview. Drafts stay here. Save notes in Studio Desktop.");
 let timer;
 function report(text) {
   byId("notice").textContent = text;
   clearTimeout(timer);
   timer = setTimeout(() => { byId("notice").textContent = ""; }, 4000);
 }
+let displayedPage;
 const panel = document.createElement("article");
 panel.className = "demo-page";
 const onZoom = zoom => { panel.style.zoom = String(zoom); };
 function render(url, range) {
+  // Each navigation gets a fresh range, including a reload of the same URL.
+  // Reattaching this document on resize would also exit element fullscreen.
+  if (range && range === displayedPage?.range && panel.isConnected) return displayedPage.view;
+  const view = renderPage(url, range);
+  displayedPage = range ? { range, view } : undefined;
+  return view;
+}
+function renderPage(url, range) {
   if (!url) { panel.remove(); return; }
   const host = document.querySelector(".browser-viewport");
   const blank = url === "about:blank";

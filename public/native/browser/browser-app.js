@@ -1151,7 +1151,12 @@ export function setupBrowserApp(options = {}) {
         }
         else await control({ kind: "focusPage", tab });
       }, report });
-    fullscreen = createBrowserFullscreen({ control, report, beforeChange: () => { const menu = root.querySelector(".browser-options"); if (menu) menu.open = false; }, afterChange: () => run(syncSurface) });
+    fullscreen = createBrowserFullscreen({
+      control, report,
+      clearError: message => { if (message && statusMessage === message) setStatus(""); },
+      beforeChange: () => { const menu = root.querySelector(".browser-options"); if (menu) menu.open = false; },
+      afterChange: () => run(syncSurface),
+    });
     shortcuts = setupBrowserShortcuts({ available: () => visible && initialized && !blocked(), getTab: selected, focusChrome: tab => control({ kind: "focusChrome", tab }), find: () => find.open({ fromPage: true }), address,
       tabAction: (action, source) => action === "newTab"
         ? queueBlankTab(previous => !blocked() && (active === (source ?? null) || active === previous))
