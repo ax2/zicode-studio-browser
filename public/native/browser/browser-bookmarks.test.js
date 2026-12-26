@@ -2,7 +2,7 @@ import { t } from "../../i18n.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, getByLabelText, getByRole, waitFor } from "@testing-library/dom";
 import { showBrowserBookmarks } from "./browser-bookmarks.js";
-import { folderOptions, removeBookmarkFolder } from "./browser-bookmarks-data.js";
+import { bookmarkNameError, bookmarkUrlError, folderOptions, removeBookmarkFolder } from "./browser-bookmarks-data.js";
 const modalDescriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
 const closeDescriptor = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "close");
 beforeEach(() => {
@@ -49,6 +49,41 @@ it("keeps edit text after a failed save and permits retry", async () => {
   await waitFor(() => expect(h.dialog.textContent).toContain(t("Save failed")));expect(getByLabelText(form, t("Bookmark name")).value).toBe("Revised");
   fail = false;fireEvent.submit(form);await waitFor(() => expect(h.saved().bookmarks[0].title).toBe("Revised"));
 });
+it("checks the same UTF-8 byte limits as the native bookmark store", () => {
+  for (const [limit, check, prefix] of [
+    [256, name => bookmarkNameError(name, true), ""],
+    [4096, name => bookmarkNameError(name, false), ""],
+    [16384, bookmarkUrlError, "https://docs.example/"],
+  ]) {
+    const exact = prefix + "书" + "a".repeat(limit - prefix.length - 3);
+    expect(check(exact)).toBe("");
+    expect(check(exact + "a")).toBeTruthy();
+  }
+  expect(bookmarkNameError("  ", false)).toBeTruthy();
+  for (const url of ["file:///demo", "mailto:demo@example.invalid", "https://demo@docs.example", "https://", "data:,demo"]) {
+    expect(bookmarkUrlError(url)).toBeTruthy();
+  }
+});
+
+it("keeps invalid edits local, moves focus to the field and saves the corrected URL verbatim", async () => {
+  const h = await open();
+  getByRole(h.dialog, "button", { name: t("Edit bookmark") + ": Read me" }).click();
+  await waitFor(() => expect(h.dialog.querySelector("fieldset").disabled).toBe(false));
+  const form = getByRole(h.dialog, "form", { name: t("Bookmark editor") });
+  const url = getByLabelText(form, t("Bookmark URL"));
+  fireEvent.input(url, { target: { value: "https://demo@docs.example" } });
+  fireEvent.submit(form);
+  expect(h.calls).toEqual([{ kind: "list" }]);
+  expect(document.activeElement).toBe(url);
+  expect(url.getAttribute("aria-invalid")).toBe("true");
+  expect(getByRole(form, "alert").textContent).not.toContain("demo");
+  const corrected = "https://DOCS.example:443/Guide?A=1#part";
+  fireEvent.input(url, { target: { value: corrected } });
+  expect(url.hasAttribute("aria-invalid")).toBe(false);
+  fireEvent.submit(form);
+  await waitFor(() => expect(h.saved().bookmarks[0].url).toBe(corrected));
+});
+
 it("reparents folder contents without deleting bookmarks and excludes descendant parents", () => {
   const data = library(); expect(folderOptions(data.folders, "parent")).toEqual([]);
   const next = removeBookmarkFolder(data, "parent");expect(next.folders).toEqual([{ id: "child", title: "Rust", parentId: null, position: 0 }]);
