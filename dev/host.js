@@ -91,9 +91,15 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
       page: { title: new URL(page.url).hostname, url: page.url, truncated: false, ...content },
     };
   }
+  let exchange, exchangeTarget;
   async function control(req) {
     const { kind, tab } = req;
     switch (kind) {
+      case "sessionTransfer": {
+        const { createSessionTransfer } = await import("./session-transfer.js");
+        exchange ??= createSessionTransfer(library);
+        return exchange(req.request, exchangeTarget);
+      }
       case "status": return { surfaceRevision: 0, tabs: [] };
       case "fullscreen": return fullscreen(req.enabled);
       case "create":
@@ -157,6 +163,7 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
         case "browser_read_article": return readSample(args, true);
         case "browser_get_state": {
           const state = await library({ kind: "state" });
+          exchangeTarget = { profileId: state.profileId, revision: state.session.revision };
           if (!state.session.revision && !state.session.tabs.length) {
             const id = crypto.randomUUID();
             state.session.tabs.push({ id, url: "about:blank", title: "Studio" });
