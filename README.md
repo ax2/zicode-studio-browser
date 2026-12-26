@@ -42,6 +42,8 @@ bun run smoke:native
 
 `verify` 运行前端测试、构建和快照打包，需要 Git 提交。`bun run test public/native/browser/browser-profile-sync.test.js` 可单独复核书签冲突审阅，使用合成的宿主回复。`test:native` 覆盖 SQLite 书签移动、排序和旧修订写入保护。原生冒烟测试在一次性目录启动三次服务，核对数据持久化、已关闭标签的选择性恢复、过期写入和同源限制。实际双机同步与离线重连仍需在受控环境验收。
 
+在连接同一 SQLite 测试库的两个窗口中分别编辑不同书签。第二个窗口先保存后，第一个窗口保存时会提示版本冲突。选择“重新载入并保留修改”，核对标题、网址、文件夹和快捷入口后再次保存。重载仅读取数据。若原书签或相关文件夹已经变更、删除，或者读取失败，草稿仍留在当前表单内，保存保持禁用。也可以运行 `bun run test public/native/browser/browser-bookmark-recovery.test.js` 验证新增书签、连续冲突和放弃修改确认。
+
 修改 package.json 版本后提交到 main，推送同名 vX.Y.Z 标签。Windows CI 通过后发布 studio-browser.json。仅 public/native/browser 下的应用 JS、测试与 CSS、中文词条和 scripts/pack.mjs 列出的原生模块与页面提取脚本会进入快照。独立调试宿主、SDK 副本、测试夹具与本地数据不会写回桌面仓库。
 
 桌面端通过 public/native/studio-browser-sdk.js 提供 SDK 适配器，独立版在对应位置提供隔离实现。新增宿主能力应先核对双方的 SDK 接口版本。新增原生模块需同步更新桌面端 scripts/studio-app.mjs 的文件清单。
