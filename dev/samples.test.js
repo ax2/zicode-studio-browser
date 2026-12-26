@@ -36,7 +36,7 @@ afterEach(async () => {
   setLocale(locale);
 });
 
-async function start(zh) {
+async function start(zh, library = memory()) {
   setLocale(zh ? "zh-CN" : "en");
   const sample = document.createElement("article");
   const host = document.createElement("main");
@@ -46,7 +46,8 @@ async function start(zh) {
     sample.replaceChildren(...(text ? [selectableSample(text, range, zh)] : []));
     host.querySelector(".browser-viewport").append(sample);
   });
-  app = setupBrowserApp({ ...createHost(memory(), render, report, { zh }), ...offlineDrafts(zh) });
+  const onZoom = zoom => { sample.style.zoom = String(zoom); };
+  app = setupBrowserApp({ ...createHost(library, render, report, { zh, onZoom }), ...offlineDrafts(zh) });
   document.body.append(host);
   app.renderContent(host);
   await app.openSource(docs, () => true);
@@ -75,6 +76,42 @@ it("preserves the presented page and selection while reordering tabs or changing
   expect(page.getByRole("textbox", { name: "Sample text" }).value).toBe(sampleText(reading, false));
   await app.canDeactivate();
   expect(document.querySelector(".browser-viewport article")).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
+
+it("applies shortcuts to the active sample only and restores its scale if saving fails", async () => {
+  const store = memory();
+  let failSave = false;
+  const page = await start(false, async request => {
+    if (failSave && request.kind === "save") throw Error("Could not store test zoom");
+    return store(request);
+  });
+  const field = page.getByRole("textbox", { name: "Sample text" });
+  const zoom = () => page.getByRole("article").style.zoom;
+  const press = async key => {
+    fireEvent.keyDown(document, { key, ctrlKey: true });
+    await app.finishWindowWrites();
+  };
+  expect(zoom()).toBe("1");
+  await press("=");
+  await press("+");
+  expect(zoom()).toBe("1.25");
+  expect(field.isConnected).toBe(true);
+  failSave = true;
+  await expect(press("-")).rejects.toThrow("Could not store test zoom");
+  expect(zoom()).toBe("1.25");
+  expect(page.getByText("Could not store test zoom")).toBeTruthy();
+  failSave = false;
+  await app.openSource(reading, () => true);
+  expect(zoom()).toBe("1");
+  await press("-");
+  expect(zoom()).toBe("0.9");
+  page.getByRole("tab", { name: "docs.example" }).click();
+  await app.finishWindowWrites();
+  expect(zoom()).toBe("1.25");
+  await press("0");
+  expect(zoom()).toBe("1");
+  expect((await store({ kind: "state" })).session.tabs.map(tab => tab.zoom)).toEqual([1, 1, 0.9]);
   expect(network).not.toHaveBeenCalled();
 });
 
