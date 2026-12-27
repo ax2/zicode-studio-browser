@@ -105,9 +105,15 @@
 .browser-bookmark-window[open] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
   gap: var(--space-3);
   width: min(92vw, 34rem);
 }
+.browser-bookmark-window-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.browser-bookmark-window-tools > input { min-width: 0; flex: 1 0 100%; }
+.browser-bookmark-window-tools > [hidden] { display: none; }
+.browser-bookmark-window-tools > .ui-button { height: auto; white-space: normal; }
+.browser-bookmark-window-list > .browser-bookmark-help { padding: var(--space-2); }
 .browser-bookmark-window > label { display: grid; gap: var(--space-1); }
 .browser-bookmark-window h2, .browser-bookmark-window p { margin: 0; }
 .browser-bookmark-window .ui-toolbar { justify-content: flex-end; flex-wrap: wrap; }

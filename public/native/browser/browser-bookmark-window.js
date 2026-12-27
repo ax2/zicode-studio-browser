@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { nextBookmarkPosition } from "./browser-bookmarks-data.js";
+import { createWindowBookmarkSelection } from "./browser-bookmark-window-selection.js";
 
 // Match the browser's public-web address policy without resolving hosts or fetching pages.
 function ordinaryHost(hostname) {
@@ -51,42 +52,20 @@ export async function showWindowBookmarks({ owner, library, save, run, readWindo
   const name = element("input", "ui-input");
   name.placeholder = t("New folder name");
   name.setAttribute("aria-label", name.placeholder);
-  const list = element("ol", "browser-bookmark-window-list");
-  const choices = items.map(item => {
-    const row = document.createElement("li");
-    const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    const details = element("span", "browser-bookmark-details");
-    details.translate = false;
-    details.append(element("strong", "", item.title), element("span", "browser-bookmark-url", item.url));
-    label.append(box, details);
-    row.append(label);
-    list.append(row);
-    return box;
-  });
   const status = element("p", "browser-bookmark-help");
   status.setAttribute("role", "status");
   const actions = element("div", "ui-toolbar");
   const cancel = element("button", "ui-button", t("Cancel"));
   const confirm = element("button", "ui-button ui-button--primary", t("Create folder and save selected tabs"));
-  const all = element("button", "ui-button", t("Select all tabs"));
-  all.type = cancel.type = confirm.type = "button";
-  const selected = () => items.filter((_, index) => choices[index].checked);
-  const refresh = () => {
-    const count = selected().length;
+  cancel.type = confirm.type = "button";
+  const selection = createWindowBookmarkSelection(items, element, (count, matches) => {
     const tooLong = bytes(name.value.trim()) > 256;
-    status.textContent = tooLong ? t("Use a shorter folder name.") : `${t("Selected tabs")} · ${count} / ${items.length}`;
-    all.textContent = count === items.length ? t("Clear selection") : t("Select all tabs");
+    const summary = `${t("Selected tabs")} · ${count} / ${items.length}`;
+    const result = matches === null ? "" : ` · ${t("Matching tabs")} ${matches}`;
+    status.textContent = tooLong ? t("Use a shorter folder name.") : summary + result;
     confirm.disabled = !name.value.trim() || tooLong || !count;
-  };
-  all.addEventListener("click", () => {
-    const check = !choices.every(box => box.checked);
-    for (const box of choices) box.checked = check;
-    refresh();
   });
-  list.addEventListener("change", refresh);
-  name.addEventListener("input", refresh);
+  name.addEventListener("input", selection.refresh);
   cancel.addEventListener("click", () => dialog.close());
   const close = () => dialog.close();
   owner.addEventListener("close", close, { once: true });
@@ -96,10 +75,11 @@ export async function showWindowBookmarks({ owner, library, save, run, readWindo
   }, { once: true });
   dialog.addEventListener("cancel", event => { if (cancel.disabled) event.preventDefault(); });
   confirm.addEventListener("click", () => void run(async () => {
-    const picked = selected();
+    const picked = selection.selected();
     const folderName = name.value.trim();
     if (!picked.length || !folderName || bytes(folderName) > 256 || !dialog.open) return;
-    for (const node of [confirm, cancel, name, all, ...choices]) node.disabled = true;
+    selection.lock();
+    confirm.disabled = cancel.disabled = name.disabled = true;
     try {
       const current = await readWindow();
       if (!owner.open || !dialog.open) return;
@@ -123,9 +103,9 @@ export async function showWindowBookmarks({ owner, library, save, run, readWindo
   if (items.length) {
     const label = element("label", "", t("New folder name"));
     label.append(name);
-    actions.append(all, cancel, confirm);
-    dialog.append(label, list, status);
-    refresh();
+    actions.append(cancel, confirm);
+    dialog.append(label, selection.tools, selection.list, status);
+    selection.render();
   } else {
     dialog.append(element("p", "", t("No ordinary web tabs to bookmark in this window.")));
     actions.append(cancel);
