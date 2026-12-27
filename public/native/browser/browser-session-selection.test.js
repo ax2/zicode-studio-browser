@@ -93,12 +93,26 @@ it("keeps hidden checks, reviews duplicates separately and exports only the sele
   }));
 });
 
+it("keeps window ordinals without offering an ineligible group or exporting its tab", async () => {
+  const { dialog, button, filter, rows, request } = open([page("blank", "a", "Notes", "about:blank"), page("web", "b")]);
+  expect(dialog.textContent).not.toContain("Notes (1/2)");
+  expect(dialog.outerHTML).not.toContain("about:blank");
+  filter("Notes (2/2)");
+  expect(rows()).toHaveLength(1);
+  filter("");
+  fireEvent.click(button("Notes (2/2)"));
+  fireEvent.click(button("Save selected tabs"));
+  await waitFor(() => expect(request).toHaveBeenCalledExactlyOnceWith({
+    kind: "export", profile: "sandbox", revision: 4, ids: ["web"],
+  }));
+});
+
 it("keeps group selection bounded for 256 tabs and 64 groups, including name collisions", () => {
   const tabs = Array.from({ length: 256 }, (_, i) => page(String(i), String(i >> 2)));
   const { dialog, screen, button, filter } = open(tabs);
   const groups = screen.getByRole("combobox", { name: "Select only this group" });
   expect(groups.options).toHaveLength(65);
-  expect(groups.options[64].textContent).toBe("Notes (64/64)");
+  expect(groups.options[64].textContent).toBe("(64/64) Notes");
   expect(dialog.querySelectorAll("button").length).toBeLessThan(10);
   for (const index of [1, 2, 64]) {
     fireEvent.change(groups, { target: { value: groups.options[index].value } });

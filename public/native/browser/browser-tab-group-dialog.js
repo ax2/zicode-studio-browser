@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { createTabGroupLabel } from "./browser-tab-group-labels.js";
 
 export function showBrowserTabGroup({ tab, tabs, onSave, onClose }) {
   const dialog = document.createElement("dialog");
@@ -10,9 +11,10 @@ export function showBrowserTabGroup({ tab, tabs, onSave, onClose }) {
   select.className = "ui-input";
   select.setAttribute("aria-label", t("Tab group"));
   const groups = new Map(tabs.filter(item => item.group).map(item => [item.group.id, item.group]));
+  const groupLabel = createTabGroupLabel(tabs);
   select.add(new Option(t("No tab group"), ""));
   for (const group of groups.values()) {
-    const option = new Option(group.name, group.id);
+    const option = new Option(groupLabel(group, "option"), group.id);
     option.setAttribute("translate", "no");
     select.add(option);
   }

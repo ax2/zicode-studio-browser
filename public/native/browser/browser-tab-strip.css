@@ -4,6 +4,19 @@
 .browser-profile-identity { max-width: 20%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: var(--text-secondary); font-size: var(--font-size-sm); }
 .studio-browser:not([data-private-browser]) .browser-private-notice, .studio-browser[data-private-browser] .browser-regular-option { display: none; }
 .browser-tab-group-name { display: inline-block; max-inline-size: 40%; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--text-secondary); margin-inline-end: var(--space-1); font-size: var(--font-size-sm); }
+.browser-tab-group-numbered { display: inline-flex; align-items: baseline; }
+.browser-tab-group-numbered > bdi { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-tab-group-numbered > span { flex: none; white-space: pre; }
+.browser-tab-group-name.browser-tab-group-numbered {
+  inline-size: max(50%, var(--space-12));
+  max-inline-size: none;
+  min-inline-size: min-content;
+}
+/* Let the number alone set the minimum width, even for (255/255). */
+.browser-tab-group-name.browser-tab-group-numbered > bdi { flex: 1; inline-size: 0; }
+.browser-tab-strip:not(.browser-tab-strip--vertical) .browser-tab:not([data-pinned]):has(.browser-tab-group-numbered) {
+  min-width: calc(var(--space-12) * 3);
+}
 .browser-tab[data-tab-group] .browser-tab-title { border-inline-start-color: var(--accent); }
 .browser-tab-group-form { display: grid; gap: var(--space-2); }
 .browser-tab-group-form > div { display: flex; justify-content: flex-end; gap: var(--space-2); }
