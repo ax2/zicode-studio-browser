@@ -95,6 +95,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         const li = make("li");
         if (tab.group?.name) {
           const group = make("bdi");
+          group.setAttribute("translate", "no");
           group.textContent = labels.get(tab.group.id);
           li.append(group);
         }

@@ -58,9 +58,11 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     const active = getActive();
     for (const { tab, position, address } of matches) {
       const title = element("bdi", "browser-tab-search-title", tab.title || tab.url);
+      title.setAttribute("translate", "no");
       const line = element("span", "browser-tab-search-name");
       if (tab.group?.name) {
         const group = element("bdi", "browser-tab-search-group", tab.group.name);
+        group.setAttribute("translate", "no");
         group.title = tab.group.name;
         line.append(group);
       }

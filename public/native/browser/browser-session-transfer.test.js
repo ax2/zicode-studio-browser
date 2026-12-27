@@ -1,6 +1,6 @@
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setLocale } from "../../i18n.js";
+import { setLocale, translateDocument } from "../../i18n.js";
 import { showSessionTransfer } from "./browser-session-transfer.js";
 
 beforeEach(() => {
@@ -102,6 +102,26 @@ it("keeps file preview available in a window with no exportable web pages", () =
   expect(screen.getByText("Select this window").disabled).toBe(true);
   expect(screen.getByText("Review session file").disabled).toBe(false);
   expect(request).not.toHaveBeenCalled();
+});
+
+it("reviews the same group names on import and export without translating file contents", async () => {
+  setLocale("zh-CN");
+  const tabs = ["Open", "打开"].map((name, index) => ({
+    id: String(index), url: "https://docs.example/guide", group: { id: String(index), name },
+  }));
+  const request = vi.fn(async () => ({ profile: "Sandbox", tabs, reviewId: "review" }));
+  const dialog = showSessionTransfer({
+    state: { ...state, session: { revision: 3, tabs } }, request, restored: vi.fn(), onClose: vi.fn(),
+  });
+  const screen = within(dialog);
+  translateDocument(dialog);
+  expect(screen.getByRole("button", { name: "Open" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "打开" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "选择并预览会话文件" }));
+  await waitFor(() => expect(dialog.querySelectorAll("ol li")).toHaveLength(2));
+  translateDocument(dialog);
+  expect(Array.from(dialog.querySelectorAll("ol li bdi:first-child"), el => el.textContent)).toEqual(["Open", "打开"]);
+  expect(request).toHaveBeenCalledTimes(1);
 });
 
 it("distinguishes repeated group names in previews, rows and group selection", async () => {

@@ -1,8 +1,13 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { showBrowserTabGroup } from "./browser-tab-group-dialog.js";
+import { t, translateDocument } from "../../i18n.js";
 
 const dialogMethods = ["showModal", "close"].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]);
+beforeEach(() => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value() { this.open = true; } });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value() { this.open = false; this.dispatchEvent(new Event("close")); } });
+});
 afterEach(() => {
   document.body.replaceChildren();
   for (const [key, descriptor] of dialogMethods) {
@@ -11,9 +16,19 @@ afterEach(() => {
   }
 });
 
+it("keeps user names distinct from translated options when assigning a tab to a group", async () => {
+  const tabs = [{ group: { id: "first", name: "Open" } }, { group: { id: "second", name: "打开" } }];
+  const onSave = vi.fn();
+  const dialog = showBrowserTabGroup({ tab: {}, tabs, onSave, onClose: vi.fn() });
+  translateDocument(dialog);
+  const chooser = getByRole(dialog, "combobox");
+  expect(Array.from(chooser.options, option => option.text)).toEqual([t("No tab group"), "Open", "打开", t("Create tab group")]);
+  fireEvent.change(chooser, { target: { value: "first" } });
+  fireEvent.submit(chooser.form);
+  await waitFor(() => expect(onSave).toHaveBeenCalledWith(tabs[0].group));
+});
+
 it("keeps the editor and input after a failed save, and renames the existing identity", async () => {
-  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value() { this.open = true; } });
-  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true, value() { this.open = false; this.dispatchEvent(new Event("close")); } });
   const tab = { id: "tab", group: { id: crypto.randomUUID(), name: "Old" } };
   const save = vi.fn().mockRejectedValueOnce(new Error("Write failed")).mockResolvedValueOnce(undefined);
   const close = vi.fn();

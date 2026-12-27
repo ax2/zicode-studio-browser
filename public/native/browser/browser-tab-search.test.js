@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { showBrowserTabSearch } from "./browser-tab-search.js";
-import { t } from "../../i18n.js";
+import { t, translateDocument } from "../../i18n.js";
 
 const descriptors = ["showModal", "close"].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]);
 afterEach(() => {
@@ -46,6 +46,31 @@ it("filters across title and address and switches by the exact tab identity", as
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => expect(onClose).toHaveBeenCalledWith("second"));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
+});
+
+it.each([false, true])("preserves original titles and groups through a translated lookup (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn();
+  const url = "https://docs.example/guide";
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => "a", getIcon: () => undefined,
+    getTabs: () => [
+      { id: "a", url, title: "Close", group: { id: "first", name: "Open" } },
+      { id: "b", url, title: "关闭", group: { id: "second", name: "打开" } },
+    ],
+  });
+  translateDocument(dialog);
+  const values = selector => Array.from(dialog.querySelectorAll(selector), node => node.textContent);
+  expect(values(".browser-tab-search-title")).toEqual(["Close", "关闭"]);
+  expect(values(".browser-tab-search-group")).toEqual(["Open", "打开"]);
+  expect(values(".browser-tab-search-current")).toEqual(closed ? [] : [t("Current")]);
+  const input = getByRole(dialog, "searchbox");
+  fireEvent.input(input, { target: { value: "open close" } });
+  translateDocument(dialog);
+  expect(values(".browser-tab-search-position")).toEqual(["1"]);
+  expect(dialog.querySelector(".browser-tab-search-group").title).toBe("Open");
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onSelect).toHaveBeenCalledWith("a"));
 });
 
 it.each([false, true])("keeps group and original position visible after filtering equal titles and URLs (closed: %s)", async closed => {
