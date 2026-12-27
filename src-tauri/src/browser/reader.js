@@ -15,9 +15,14 @@
 
   function read(root, charLimit, nodeLimit, blockLimit, captureLinks = false) {
     if (!root) return { sections: [], truncated: false, size: 0 };
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode(node) {
+        if (!node.localName || node.localName === 'br') return NodeFilter.FILTER_ACCEPT;
+        return NodeFilter.FILTER_SKIP;
+      },
+    });
     const sections = [];
-    let current, buffer = '', size = 0, visited = 0, truncated = false;
+    let current, lineBlock, buffer = '', size = 0, visited = 0, truncated = false;
     let links = [], linkCount = 0;
     function flush() {
       if (!current) return;
@@ -42,25 +47,37 @@
     }
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (++visited > nodeLimit) { truncated = true; break; }
-      const parent = node.parentElement;
+      const lineBreak = node.localName === 'br';
+      const parent = lineBreak ? node : node.parentElement;
       if (!parent || !visible(parent)) continue;
       const header = parent.closest('header');
       if (header && !header.closest('article,main,[role="main"]')) continue;
-      const semantic = parent.closest('pre,blockquote,li') ?? parent.closest(blocks) ?? root;
+      const block = parent.closest(blocks) ?? root;
+      const semantic = parent.closest('pre,blockquote,li') ?? block;
       const group = root.contains(semantic) ? semantic : root;
       if (group !== current) {
-        flush(); current = group;
+        flush(); current = group; lineBlock = undefined;
         if (sections.length >= blockLimit) { truncated = true; break; }
       }
-      const raw = node.nodeValue ?? '';
+      const raw = lineBreak ? '\n' : node.nodeValue ?? '';
+      const sample = raw.slice(0, charLimit - size + 1);
+      const code = kind(group) === 'code';
+      // Paragraphs inside a single quote or list item share a block, but not a line.
+      if (lineBreak) lineBlock = undefined;
+      else if (!code && /\S/.test(sample)) {
+        if (lineBlock && lineBlock !== block && size < charLimit) {
+          buffer += '\n';
+          size++;
+        }
+        lineBlock = block;
+      }
       const remaining = charLimit - size;
-      const extra = node.previousSibling?.localName === 'br' ? ' ' : '';
-      const sample = extra + raw.slice(0, remaining + 1);
-      const text = kind(group) === 'code' ? sample : sample.replace(/\s+/g, ' ');
+      const line = code || lineBreak ? sample : sample.replace(/\s+/g, ' ');
+      const text = !code && !lineBreak && buffer.endsWith('\n') ? line.trimStart() : line;
       // Never split a UTF-16 pair at the output boundary.
       const piece = text.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '');
       size += piece.length;
-      const anchor = captureLinks && piece && parent.closest('a[href]');
+      const anchor = captureLinks && !lineBreak && piece && parent.closest('a[href]');
       if (anchor && root.contains(anchor)) {
         try {
           const url = new URL(anchor.getAttribute('href'), document.baseURI);
@@ -68,7 +85,7 @@
               !url.username && !url.password && url.href.length <= 2048) {
             const after = buffer.length + piece.length;
             const prior = links.at(-1);
-            if (prior?.element === anchor && prior.end === buffer.length) {
+            if (prior?.element === anchor && !buffer.slice(prior.end).trim()) {
               prior.end = after;
             } else if (linkCount < 128) {
               links.push({ element: anchor, start: buffer.length, end: after, url: url.href });

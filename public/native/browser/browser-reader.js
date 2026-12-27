@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { createReaderLink } from "./browser-reader-link.js";
 
 const textElement = (tag, text) => {
   const node = document.createElement(tag);
@@ -200,9 +201,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
       try { destination = new URL(url); } catch { continue; }
       if (!["http:", "https:"].includes(destination.protocol) || destination.username || destination.password) continue;
       node.append(document.createTextNode(text.slice(offset, start)));
-      const control = textElement("button", text.slice(start, end));
-      control.type = "button";
-      control.className = "browser-reader-link";
+      const control = createReaderLink(text.slice(start, end));
       control.title = destination.href;
       const index = linkControls.push(control) - 1;
       control.addEventListener("click", () => void openLink(control, destination, index));
