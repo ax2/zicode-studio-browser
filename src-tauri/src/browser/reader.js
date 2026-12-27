@@ -1,6 +1,6 @@
 (() => {
   const skip = 'nav,aside,footer,form,button,input,textarea,select,script,style,noscript,template,iframe,dialog,[contenteditable],[hidden],[inert],[aria-hidden="true"],[role="navigation"],[role="complementary"],[role="banner"],[role="contentinfo"]';
-  const blocks = 'h1,h2,h3,h4,h5,h6,p,pre,blockquote,li,figcaption,dt,dd,div,section,article,main';
+  const blocks = 'h1,h2,h3,h4,h5,h6,p,pre,blockquote,li,figcaption,dt,dd,div,section,article,main,td,th';
   const visible = element => !element.closest(skip) && element.getClientRects().length > 0 &&
     element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false;
 
@@ -15,20 +15,22 @@
 
   function read(root, charLimit, nodeLimit, blockLimit, captureLinks = false) {
     if (!root) return { sections: [], truncated: false, size: 0 };
+    const isCell = node => node.localName === 'td' || node.localName === 'th';
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
       acceptNode(node) {
-        if (!node.localName || node.localName === 'br') return NodeFilter.FILTER_ACCEPT;
+        if (!node.localName || node.localName === 'br' || isCell(node)) return NodeFilter.FILTER_ACCEPT;
         return NodeFilter.FILTER_SKIP;
       },
     });
     const sections = [];
     let current, lineBlock, buffer = '', size = 0, visited = 0, truncated = false;
+    let cells = 0, rowHasText = false;
     let links = [], linkCount = 0;
     function flush() {
       if (!current) return;
       const type = kind(current);
       const text = type === 'code' ? buffer.replace(/^\n+|\n+$/g, '') : buffer.trim();
-      if (text.trim()) {
+      if (text.trim() && (!cells || rowHasText)) {
         const start = buffer.length - (type === 'code' ? buffer.replace(/^\n+/, '') : buffer.trimStart()).length;
         const end = start + text.length;
         const visibleLinks = links.map(link => ({
@@ -42,29 +44,39 @@
           ...(visibleLinks.length ? { links: visibleLinks } : {}),
         });
       }
+      cells = 0;
+      rowHasText = false;
       links = [];
       buffer = '';
     }
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (++visited > nodeLimit) { truncated = true; break; }
       const lineBreak = node.localName === 'br';
-      const parent = lineBreak ? node : node.parentElement;
-      if (!parent || !visible(parent)) continue;
+      const cell = isCell(node);
+      const boundary = lineBreak || cell;
+      const parent = boundary ? node : node.parentElement;
+      if (!parent || parent.localName === 'tr' || !visible(parent)) continue;
       const header = parent.closest('header');
       if (header && !header.closest('article,main,[role="main"]')) continue;
       const block = parent.closest(blocks) ?? root;
-      const semantic = parent.closest('pre,blockquote,li') ?? block;
+      const semantic = parent.closest('tr,caption') ?? parent.closest('pre,blockquote,li') ?? block;
       const group = root.contains(semantic) ? semantic : root;
       if (group !== current) {
         flush(); current = group; lineBlock = undefined;
         if (sections.length >= blockLimit) { truncated = true; break; }
       }
-      const raw = lineBreak ? '\n' : node.nodeValue ?? '';
+      // Emit a separator at each visible cell boundary, including empty cells.
+      // Treat it as text so budgets and link offsets count the same UTF-16 units.
+      let raw = lineBreak ? '\n' : node.nodeValue ?? '';
+      if (cell) {
+        cells++;
+        if (cells > 1) raw = rowHasText && lineBlock && buffer.endsWith(' ') ? '| ' : ' | ';
+      }
       const sample = raw.slice(0, charLimit - size + 1);
-      const code = kind(group) === 'code';
-      // Paragraphs inside a single quote or list item share a block, but not a line.
-      if (lineBreak) lineBlock = undefined;
-      else if (!code && /\S/.test(sample)) {
+      const code = group.localName === 'pre' || (cells > 0 && block.localName === 'pre');
+      // Nested paragraphs share their quote, list item or table cell, but not a line.
+      if (boundary) lineBlock = undefined;
+      else if (group.localName !== 'pre' && /\S/.test(sample)) {
         if (lineBlock && lineBlock !== block && size < charLimit) {
           buffer += '\n';
           size++;
@@ -73,11 +85,13 @@
       }
       const remaining = charLimit - size;
       const line = code || lineBreak ? sample : sample.replace(/\s+/g, ' ');
-      const text = !code && !lineBreak && buffer.endsWith('\n') ? line.trimStart() : line;
+      const trim = !code && !boundary && (buffer.endsWith('\n') || buffer.endsWith(' '));
+      const text = trim ? line.trimStart() : line;
       // Never split a UTF-16 pair at the output boundary.
       const piece = text.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '');
       size += piece.length;
-      const anchor = captureLinks && !lineBreak && piece && parent.closest('a[href]');
+      if (cells && !cell && /\S/.test(piece)) rowHasText = true;
+      const anchor = captureLinks && !boundary && piece && parent.closest('a[href]');
       if (anchor && root.contains(anchor)) {
         try {
           const url = new URL(anchor.getAttribute('href'), document.baseURI);
