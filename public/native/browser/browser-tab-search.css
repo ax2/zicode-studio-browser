@@ -15,6 +15,15 @@
   margin-block: var(--space-2);
 }
 
+.browser-tab-lookup[open] {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.browser-tab-lookup > h2 { margin: 0; }
+.browser-tab-lookup > :is(h2, input, footer) { flex-shrink: 0; }
+
 .browser-tab-search-results {
   display: grid;
   gap: var(--space-1);
@@ -27,7 +36,11 @@
   display: none;
 }
 
-.browser-tab-search-result {
+.browser-tab-search-results .browser-tab-search-result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: auto;
   min-width: 0;
   justify-content: flex-start;
   text-align: start;
@@ -41,9 +54,37 @@
 
 .browser-tab-search-details {
   display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-0-5);
+}
+
+.browser-tab-search-position {
+  min-width: var(--space-5);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  text-align: end;
+}
+
+.browser-tab-search-name {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
   min-width: 0;
 }
 
+.browser-tab-search-group,
+.browser-tab-search-current {
+  color: var(--accent);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.browser-tab-search-group { max-width: 36%; flex-shrink: 0; }
+.browser-tab-search-current { margin-inline-start: auto; white-space: nowrap; }
+
+.browser-tab-search-group,
 .browser-tab-search-title,
 .browser-tab-search-url {
   overflow: hidden;
@@ -56,7 +97,29 @@
   font-size: var(--font-size-sm);
 }
 
-.browser-tab-search-status,
+.browser-tab-search-footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  justify-content: space-between;
+  margin-block-start: var(--space-3);
+}
+
+.browser-tab-search-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+.browser-tab-search-footer > .ui-button { margin-inline-start: auto; flex-shrink: 0; }
+
+@media (max-width: 24rem) {
+  .browser-tab-lookup[open] { padding-inline: var(--space-2); }
+  .browser-tab-search-results .browser-tab-search-result { gap: var(--space-1); }
+  .browser-tab-search-position { min-width: var(--space-4); }
+}
+
 .browser-tab-search-dialog > .ui-button {
   margin-block-start: var(--space-2);
 }

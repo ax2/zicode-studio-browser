@@ -48,6 +48,100 @@ it("filters across title and address and switches by the exact tab identity", as
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
 });
 
+it.each([false, true])("keeps group and original position visible after filtering equal titles and URLs (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const common = { title: "Guide", url: "https://docs.example/guide" };
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => closed ? null : "second", getIcon: () => undefined,
+    getTabs: () => [
+      { ...common, id: "first", group: { id: "a", name: "Travel" } },
+      { ...common, id: "second", group: { id: "b", name: "Work" } },
+      { ...common, id: "third", group: { id: "c", name: "Work" } },
+    ],
+  });
+  const input = getByRole(dialog, "searchbox");
+  const status = getByRole(dialog, "status");
+  expect(input.placeholder).toBe(t("Search titles, groups or addresses"));
+  expect(dialog.textContent).toContain("Travel");
+  expect(status.textContent).toContain("3 / 3");
+  if (closed) expect(status.textContent).toContain(t("Newest first"));
+  fireEvent.input(input, { target: { value: "work guide" } });
+  const rows = [...dialog.querySelectorAll(".browser-tab-search-result")];
+  expect(rows).toHaveLength(2);
+  expect(status.textContent).toContain("2 / 3");
+  expect(rows.map(row => row.querySelector(".browser-tab-search-position").textContent)).toEqual(["2", "3"]);
+  expect(rows.map(row => row.querySelector(".browser-tab-search-group").textContent)).toEqual(["Work", "Work"]);
+  expect(rows[0].title).toBe(common.url);
+  expect(rows[0].textContent.includes(t("Current"))).toBe(!closed);
+  expect(rows[0].hasAttribute("aria-current")).toBe(!closed);
+  fireEvent.click(rows[1]);
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("third"));
+});
+
+it.each([false, true])("moves the actual focused result by page and to both ends (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => null, getIcon: () => undefined,
+    getTabs: () => Array.from({ length: 12 }, (_, n) => ({
+      id: String(n), url: `https://docs.example/${n}`, title: n % 2 ? "Guide" : "Notes",
+    })),
+  });
+  const input = getByRole(dialog, "searchbox");
+  const list = dialog.querySelector(".browser-tab-search-results");
+  fireEvent.input(input, { target: { value: "Guide" } });
+  const buttons = [...list.children];
+  expect(buttons).toHaveLength(6);
+  Object.defineProperty(list, "clientHeight", { value: 101 });
+  for (const [n, button] of buttons.entries()) Object.defineProperty(button, "offsetTop", { value: n * 50 });
+  const press = (key, options = {}) => fireEvent.keyDown(document.activeElement, { key, ...options });
+  for (const key of ["Home", "End", "PageDown", "PageUp"]) expect(press(key)).toBe(true);
+  expect(document.activeElement).toBe(input);
+  press("ArrowDown");
+  for (const options of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+    expect(press("End", options)).toBe(true);
+    expect(document.activeElement).toBe(buttons[0]);
+  }
+  for (const [key, position] of [
+    ["PageDown", 2], ["PageDown", 4], ["PageDown", 5], ["PageUp", 3],
+    ["Home", 0], ["PageUp", 0], ["End", 5],
+  ]) {
+    expect(press(key)).toBe(false);
+    expect(document.activeElement).toBe(buttons[position]);
+  }
+  expect(onSelect).not.toHaveBeenCalled();
+  fireEvent.click(document.activeElement);
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("11"));
+});
+
+it.each([false, true])("finds a readable path without changing the stored location (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn().mockResolvedValue(undefined);
+  const url = "https://guides.example/%E8%AE%BE%E8%AE%A1/%E6%8C%87%E5%8D%97";
+  const tabs = [
+    { id: "a", title: "Docs", url, group: { name: "Notes" } },
+    { id: "b", title: "Docs", url, group: { name: "Work" } },
+    { id: "c", title: "Docs", url: "https://guides.example/%ZZ" },
+  ];
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => tabs, onSelect, onClose: vi.fn(), getIcon: () => undefined, getActive: () => null,
+  });
+  const input = getByRole(dialog, "searchbox");
+  const search = value => fireEvent.input(input, { target: { value } });
+  search("设计");
+  expect(getByRole(dialog, "status").textContent).toContain("2 / 3");
+  search("work 指南");
+  const result = dialog.querySelector(".browser-tab-search-result");
+  expect(result.title).toBe(url);
+  expect(result.textContent).toContain("https://guides.example/设计/指南");
+  search("WORK %e6%8c%87");
+  expect(dialog.querySelectorAll(".browser-tab-search-result")).toHaveLength(1);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("b"));
+  expect(tabs[1].url).toBe(url);
+});
+
 it.each(["Enter", "ArrowDown", "ArrowUp"])("leaves the IME's trailing %s at the search input", async key => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined);
@@ -77,6 +171,25 @@ it.each(["Enter", "ArrowDown", "ArrowUp"])("leaves the IME's trailing %s at the 
   fireEvent.keyDown(input, { key: "Enter" });
   await waitFor(() => expect(onClose).toHaveBeenCalledWith("second"));
   expect(onSelect).toHaveBeenCalledExactlyOnceWith("second");
+});
+
+it.each([false, true])("cancels a filtered search with one Escape outside composition (closed=%s)", closed => {
+  mockDialog();
+  const onSelect = vi.fn(), onClose = vi.fn();
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => [{ id: "guide", title: "Guide", url: "https://docs.example" }],
+    getActive: () => null, getIcon: () => undefined, onSelect, onClose,
+  });
+  const input = getByRole(dialog, "searchbox");
+  fireEvent.input(input, { target: { value: "Guide" } });
+  expect(fireEvent.keyDown(input, { key: "Escape", isComposing: true })).toBe(true);
+  expect(fireEvent.keyDown(input, { key: "Escape", keyCode: 229 })).toBe(true);
+  expect(dialog.open).toBe(true);
+  expect(onClose).not.toHaveBeenCalled();
+  expect(fireEvent.keyDown(input, { key: "Escape" })).toBe(false);
+  expect(dialog.isConnected).toBe(false);
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(undefined);
+  expect(onSelect).not.toHaveBeenCalled();
 });
 
 it("removes a closed result without selecting another tab or losing the query", async () => {
