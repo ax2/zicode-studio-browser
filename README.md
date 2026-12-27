@@ -1,5 +1,7 @@
 # ZiCode Studio Browser
 
+[开发计划](docs/PLAN.md) · [跨机交接](docs/HANDOFF.md) · [开放事项](https://github.com/ax2/zicode-studio-browser/issues) · [待评审改动](https://github.com/ax2/zicode-studio-browser/pulls)
+
 Studio SDK 1.0 的原生 JavaScript 浏览器应用。仓库包含地址栏、标签页、书签、历史、阅读与网页摘录等界面和测试，以及书签、历史记录的 Rust 数据层。独立调试无需安装桌面端。
 
 独立工作台支持[通过本地会话文件交换选中的网页标签](docs/session-files.md)。

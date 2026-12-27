@@ -6,10 +6,22 @@ const textElement = (tag, text) => {
   return node;
 };
 
+function readerLabel(tag, key) {
+  const node = textElement(tag, t(key));
+  node.setAttribute("translate", "yes");
+  node.dataset.i18nText = key;
+  return node;
+}
+
+function labelControl(node, key) {
+  node.setAttribute("data-i18n-aria-label", key);
+  node.setAttribute("aria-label", t(key));
+}
+
 export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const dialog = document.createElement("dialog");
   dialog.className = "browser-reader-dialog ui-panel";
-  dialog.setAttribute("aria-label", t("Reading mode"));
+  labelControl(dialog, "Reading mode");
   const header = document.createElement("header");
   header.className = "browser-reader-header";
   const controls = document.createElement("div");
@@ -17,8 +29,9 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     const control = textElement("button", text);
     control.type = "button";
     control.className = "ui-button ui-button--secondary ui-button--sm";
+    control.dataset.i18nTitle = label;
     control.title = t(label);
-    control.setAttribute("aria-label", control.title);
+    labelControl(control, label);
     control.addEventListener("click", action);
     return control;
   };
@@ -27,6 +40,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const smaller = button("Smaller reading text", "A−", () => resize(-1));
   const larger = button("Larger reading text", "A+", () => resize(1));
   const close = button("Close", t("Close"), closeReader);
+  close.dataset.i18nText = "Close";
   const back = button("Back to reading position", "←", returnToReadingPosition);
   let positions = [];
   back.hidden = true;
@@ -126,16 +140,18 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   }
   paintSize();
   controls.append(back, smaller, larger, close);
-  header.append(textElement("span", t("Reading mode")), controls);
+  header.append(readerLabel("span", "Reading mode"), controls);
   const scroll = document.createElement("div");
   scroll.className = "browser-reader-scroll";
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
-  scroll.setAttribute("aria-label", t("Page content"));
+  labelControl(scroll, "Page content");
   const article = document.createElement("article");
+  // The article belongs to the page. Only reader-owned labels opt back in.
+  article.setAttribute("translate", "no");
   const source = textElement("p", page.url);
   source.className = "browser-reader-source";
-  article.append(textElement("h1", page.title || t("Page content")), source);
+  article.append(page.title ? textElement("h1", page.title) : readerLabel("h1", "Page content"), source);
   const targets = new Map(), linkControls = [];
   const message = textElement("p", "");
   message.className = "browser-reader-link-status";
@@ -207,7 +223,8 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     try {
       await onOpenLink(destination.href, snapshot(index));
     } catch {
-      message.textContent = t("Could not open the article link.");
+      message.dataset.i18nText = "Could not open the article link.";
+      message.textContent = t(message.dataset.i18nText);
       message.hidden = false;
     } finally {
       openingLink = false;
@@ -250,7 +267,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     const tag = { h1: "h2", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", code: "pre", quote: "blockquote" }[kind] ?? "p";
     article.append(renderBlock(tag, block));
   }
-  if (page.truncated) article.append(textElement("p", t("Page content was shortened")));
+  if (page.truncated) article.append(readerLabel("p", "Page content was shortened"));
   const readingBlocks = Array.from(article.querySelectorAll(":scope > :not(ol, ul), :scope > :is(ol, ul) > li"));
   scroll.append(article);
   dialog.append(header, message, scroll);
