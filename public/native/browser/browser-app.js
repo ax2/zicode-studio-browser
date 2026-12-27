@@ -1043,6 +1043,7 @@ export function setupBrowserApp(options = {}) {
       tabStripControls.refreshLanguage(tabs, ordering);
       find.refreshMatchControls();
       paintStatus();
+      checkComparison();
       if (siteSettingsPanel?.current()) siteSettingsPanel.panel.setBlockedPermissions(blockedPermissions.get(active));
       refreshDeveloperTools?.();
     });
@@ -1889,6 +1890,7 @@ export function setupBrowserApp(options = {}) {
     const reread = source => readSource(requestFor(source));
     const comparison = (onPrepareDraft || modelActions) && {
       peers,
+      getTabs: () => tabs,
       readSource,
       sourcesCurrent,
       prepare: onPrepareDraft && ((sources, isPreparing) => prepareBrowserComparisonDraft({
