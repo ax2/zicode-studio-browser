@@ -5,7 +5,7 @@ import { createBookmarkDraftGuard } from "./browser-bookmark-draft.js";
 import { createBookmarkTransfer } from "./browser-bookmark-transfer.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
-import { bookmarkUrlKey, createBookmarkFolderIndex, folderOptions, nextBookmarkPosition, orderBookmarkRows, removeBookmarkFolder } from "./browser-bookmarks-data.js";
+import { bookmarkNameError, bookmarkUrlError, bookmarkUrlKey, createBookmarkFolderIndex, folderOptions, nextBookmarkPosition, orderBookmarkRows, removeBookmarkFolder } from "./browser-bookmarks-data.js";
 
 export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkWindow, editCurrent = false, editShortcut = false, onOpen, onClose }) {
   let library = { revision: 0, folders: [], bookmarks: [] }, editing = null, filter = "*", query = "", busy = false;
@@ -72,14 +72,14 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     if (!editing) return null;
     const draft = { ...editing }, isFolder = draft.kind === "folder";
     const form = el("form", "browser-bookmark-editor"); form.setAttribute("aria-label", t(isFolder ? "Folder editor" : "Bookmark editor"));
-    const title = el("input", "ui-input"); title.required = true; title.maxLength = isFolder ? 256 : 4096; title.value = draft.title;
+    const title = el("input", "ui-input"); title.required = true; title.value = draft.title;
     const titleLabel = el("label", "", t(isFolder ? "Folder name" : "Bookmark name")); titleLabel.append(title);
     const parent = folderSelect(isFolder ? "Parent folder" : "Bookmark folder", isFolder ? draft.parentId : draft.folderId, isFolder ? draft.id : null);
     const parentLabel = el("label", "", t(isFolder ? "Parent folder" : "Bookmark folder")); parentLabel.append(parent);
     form.append(titleLabel);
     let url, shortcut;
     if (!isFolder) {
-      url = el("input", "ui-input"); url.type = "url"; url.required = true; url.maxLength = 16384; url.value = draft.url;
+      url = el("input", "ui-input"); url.type = "url"; url.required = true; url.value = draft.url;
       const label = el("label", "", t("Bookmark URL")); label.append(url); form.append(label);
     }
     form.append(parentLabel);
@@ -99,10 +99,32 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
         await save(next.folders, next.bookmarks);
       } else await save(library.folders, library.bookmarks.filter(item => item.id !== draft.id));
     }, "ui-button ui-button--danger"));
-    form.append(actions);
+    const error = el("div", "browser-bookmark-help");
+    error.id = "bookmark-error-" + crypto.randomUUID();
+    error.setAttribute("role", "alert");
+    error.hidden = true;
+    form.append(error, actions);
+    function invalid(field, reason) {
+      error.textContent = reason;
+      error.hidden = false;
+      field.setAttribute("aria-invalid", "true");
+      field.setAttribute("aria-describedby", error.id);
+      field.focus();
+    }
+    form.addEventListener("input", () => {
+      error.hidden = true;
+      for (const field of form.querySelectorAll("[aria-invalid]")) {
+        field.removeAttribute("aria-invalid");
+        field.removeAttribute("aria-describedby");
+      }
+    });
     if (isFolder && draft.id) form.append(el("p", "browser-bookmark-help", t("Deleting this folder moves its bookmarks and subfolders to its parent.")));
     form.addEventListener("submit", event => {
       event.preventDefault(); if (!form.reportValidity()) return;
+      const nameError = bookmarkNameError(title.value.trim(), isFolder);
+      if (nameError) return invalid(title, nameError);
+      const addressError = url && bookmarkUrlError(url.value.trim());
+      if (addressError) return invalid(url, addressError);
       void run(async () => {
         const id = draft.id ?? crypto.randomUUID();
         const parentId = parent.value || null;

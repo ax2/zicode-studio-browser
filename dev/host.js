@@ -1,4 +1,6 @@
 import { sampleLinks, sampleText } from "./samples.js";
+import { chooseBookmarkFile } from "./bookmark-import.js";
+import { downloadBookmarks } from "./bookmark-export.js";
 
 // Exercise the real shell without sending a navigation or search to the network.
 export function createHost(library, render, report, { zh = true } = {}) {
@@ -108,7 +110,21 @@ export function createHost(library, render, report, { zh = true } = {}) {
           return { ...state, ...prefs, private: false, profileName: "Sandbox" };
         }
         case "browser_save_session": return library({ ...args, kind: "save" });
-        case "browser_bookmarks": return library({ kind: "bookmarks", request: args.request });
+        case "browser_bookmark_file":
+          if (args.request.kind === "import") return chooseBookmarkFile();
+          if (["export", "exportFolders"].includes(args.request.kind)) return downloadBookmarks(library, args.request);
+          return unsupported();
+        case "browser_bookmarks": {
+          const command = { kind: "bookmarks", request: args.request };
+          if (args.request.kind === "save") {
+            if (args.request.folders.length > 1000) throw Error("Too many bookmark folders");
+            // Both sandboxes must fit through the native development bridge.
+            if (new TextEncoder().encode(JSON.stringify(command)).length > 4 * 1024 * 1024) {
+              throw Error("Bookmarks exceed storage limit");
+            }
+          }
+          return library(command);
+        }
         case "browser_history": return library({ kind: "history", request: args.request });
         case "browser_set_vertical_tabs": prefs.verticalTabs = args.vertical; return;
         case "browser_set_startup_mode": prefs.startupMode = args.mode; return;
