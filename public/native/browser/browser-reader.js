@@ -149,10 +149,19 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   function returnToReadingPosition() {
     const previous = positions.pop();
     if (!previous) return;
-    scroll.scrollTop = previous.scrollTop;
-    previous.control.focus({ preventScroll: true });
-    rememberReflowPosition();
     back.hidden = !positions.length;
+    const { control, offset } = previous;
+    const { top, height } = control.getBoundingClientRect();
+    const available = scroll.clientHeight;
+    if (available && height && Number.isFinite(offset)) {
+      // The article may have rewrapped. Keep the source in place, or center it in a shorter viewport.
+      const target = offset >= 0 && offset + height <= available ? offset : Math.max(0, (available - height) / 2);
+      scroll.scrollTop += top - scroll.getBoundingClientRect().top - target;
+    } else {
+      scroll.scrollTop = previous.scrollTop;
+    }
+    control.focus({ preventScroll: true });
+    rememberReflowPosition();
   }
   function localTarget(destination) {
     if (!destination.hash) return;
@@ -169,7 +178,8 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     let target;
     try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
     if (target) {
-      positions.push({ scrollTop: scroll.scrollTop, control });
+      const offset = control.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      positions.push({ scrollTop: scroll.scrollTop, control, offset });
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
