@@ -37,7 +37,8 @@ function arrange(start = 0, slot = index => index) {
 it("keeps keyboard focus on the moved entry, including the first and last page boundaries", () => {
   const h = arrange(50);
   expect(h.page()).toBe("2");
-  const up = h.rows()[0].querySelector(".ui-icon-button");
+  const up = getByRole(h.rows()[0], "button", { name: `${t("Move up in bookmark order")}: 51. Link 50` });
+  expect(getByRole(h.rows()[0], "button", { name: `${t("Move down in bookmark order")}: 51. Link 50` }).disabled).toBe(false);
   fireEvent.keyDown(up, { altKey: true, shiftKey: true, key: "ArrowUp" });
   expect(h.page()).toBe("1");
   expect(h.rows()[49].textContent).toContain("Link 50");
