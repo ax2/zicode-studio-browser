@@ -66,6 +66,24 @@ it("rejoins the renamed group by ID when reopening its latest closed member", as
   expect(closed.group.name).toBe("Old");
 });
 
+it.each([[0, 2], [2, 2], [3, 3], [4, 4], [12, 4]])(
+  "keeps live tabs in order when restoring a group member from index %i to %i", async (index, position) => {
+    const group = { id: crypto.randomUUID(), name: "Guides" };
+    const closed = { ...tab(6), group: { id: group.id, name: "Before" } };
+    const other = { ...tab(2), group: { id: crypto.randomUUID(), name: group.name } };
+    const tabs = [{ ...tab(1), pinned: true }, other, { ...tab(3), group }, { ...tab(4), group }, tab(5)];
+    const retained = { tab: tab(7), index: 1 };
+    const h = await mount({ tabs, closedTabs: [retained, { tab: closed, index }] });
+    await h.reopen();
+    await waitFor(() => expect(h.saved().activeTab).toBe(closed.id));
+    const expected = [...tabs];
+    expected.splice(position, 0, { ...closed, group });
+    expect(h.saved().tabs).toEqual(expected);
+    expect(h.saved().closedTabs).toEqual([retained]);
+    expect(closed.group.name).toBe("Before");
+  },
+);
+
 it("keeps a vanished group's identity separate from a new group with its old name", async () => {
   const first = { ...tab(1), group: { id: crypto.randomUUID(), name: "Notes" } };
   const closed = { ...tab(2), group: { id: crypto.randomUUID(), name: "Notes" } };
