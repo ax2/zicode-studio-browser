@@ -172,7 +172,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     const views = el("select", "ui-select");
     views.setAttribute("aria-label", t("Bookmark view"));
     for (const [id, title] of [["original", t("Original order")], ["title", t("Sort by title")],
-      ["url", t("Sort by URL")], ["duplicates", t("Duplicate URLs")]]) {
+      ["url", t("Sort by URL")], ["duplicates", t("Duplicate URLs")], ["shortcuts", t("Website shortcuts")]]) {
       const option = el("option", "", title);
       option.value = id;
       views.append(option);
@@ -196,8 +196,9 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       label.title = label.textContent;
       return label;
     };
+    const showFolderLink = () => view === "duplicates" || view === "shortcuts";
     const openFolder = (id, target) => {
-      if (view === "duplicates") view = views.value = "original";
+      if (showFolderLink()) view = views.value = "original";
       filter = id;
       query = "";
       search.value = "";
@@ -230,7 +231,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       location.append(current);
       return current;
     }
-    const showLocation = () => view === "duplicates" || filter === "*" || Boolean(query.trim());
+    const showLocation = () => showFolderLink() || filter === "*" || Boolean(query.trim());
     function folderRow(folder) {
       const row = el("div", "browser-bookmark-row"); row.setAttribute("role", "listitem"); row.dataset.folderId = folder.id;
       const title = index.name(folder);
@@ -250,17 +251,26 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       source.id = `browser-bookmark-url-${position}`;
       source.title = bookmark.url;
       details.append(open, source);
-      if (view === "duplicates") {
+      let description = source.id, metadata = details;
+      if (bookmark.shortcut) {
+        const mark = el("span", "browser-bookmark-mark", t("Website shortcut"));
+        mark.id = `browser-bookmark-mark-${position}`;
+        description += ` ${mark.id}`;
+        metadata = el("div", "browser-bookmark-metadata");
+        metadata.append(mark);
+        details.append(metadata);
+      }
+      if (showFolderLink()) {
         const path = describeLocation(bookmark.folderId);
         const link = folderButton(bookmark.folderId ?? "", path, "browser-bookmark-path ui-button ui-button--sm ui-button--ghost", bookmark);
         link.setAttribute("aria-label", `${t("Show folder")}: ${path}`);
         link.title = path;
-        details.append(link);
-      } else if (showLocation()) details.append(locationLabel(bookmark.folderId));
+        metadata.append(link);
+      } else if (showLocation()) metadata.append(locationLabel(bookmark.folderId));
       const edit = button("Edit", () => beginEdit({ kind: "bookmark", ...bookmark })); edit.setAttribute("aria-label", `${t("Edit bookmark")}: ${bookmark.title}`);
       const actions = el("div", "ui-toolbar");
       const background = createBackgroundOpenButton(bookmark, { onOpen, run, message });
-      for (const control of [open, background, edit]) control.setAttribute("aria-describedby", source.id);
+      for (const control of [open, background, edit]) control.setAttribute("aria-describedby", description);
       actions.append(background, edit);
       row.append(details, actions);
       return row;
@@ -268,7 +278,10 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     const pages = createBookmarkPages(list, (rows, start) => {
       listStart = start;
       list.append(...rows.map((entry, i) => entry.url ? bookmarkRow(entry, start + i) : folderRow(entry)));
-      if (!rows.length) list.append(el("p", "", view === "duplicates" ? t("No duplicate URLs in this view") : t("No bookmarks in this view")));
+      if (!rows.length) {
+        const empty = { duplicates: "No duplicate URLs in this view", shortcuts: "No website shortcuts in this view" };
+        list.append(el("p", "", t(empty[view] ?? "No bookmarks in this view")));
+      }
     });
     function renderList(start = 0, target) {
       const rows = bookmarkResults(library, index, lookup, { filter, term: query.trim().toLocaleLowerCase(), view });
@@ -339,9 +352,12 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
 }
 
 function bookmarkResults(library, index, lookup, { filter, term, view }) {
+  // Shortcut results have no folder rows. Include descendants even without a search term.
+  const recursive = Boolean(term) || view === "shortcuts";
   const inView = parent => filter === "*" || (parent ?? "") === filter ||
-    Boolean(term && (filter === "" || index.path(parent).some(folder => folder.id === filter)));
+    (recursive && (filter === "" || index.path(parent).some(folder => folder.id === filter)));
   const matches = b => inView(b.folderId) && lookup.matches(b, term);
+  if (view === "shortcuts") return library.bookmarks.filter(bookmark => bookmark.shortcut && matches(bookmark));
   if (view === "duplicates") {
     // A matching entry brings its whole group into view, including other folders.
     const groups = new Map();

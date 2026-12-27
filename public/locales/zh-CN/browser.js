@@ -239,6 +239,7 @@ export default {
   "Choose a bookmark to edit": "选择要编辑的书签",
   "Website shortcut": "网站快捷入口",
   "No duplicate URLs in this view": "当前范围没有重复网址",
+  "No website shortcuts in this view": "当前范围没有网站快捷入口",
   "Search bookmarks": "搜索书签",
   "All bookmarks": "全部书签",
   "Bookmarks root": "书签根目录",
