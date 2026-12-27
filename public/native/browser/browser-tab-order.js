@@ -20,9 +20,14 @@ export function groupBrowserTabs(tabs) {
 export function insertReopenedTab(tabs, tab, index) {
   // The closed entry keeps its old name for search. Its live group may have been renamed.
   const groupId = tab.group?.id;
-  const current = groupId && tabs.find(item => item.group?.id === groupId)?.group;
+  const first = groupId ? tabs.findIndex(item => item.group?.id === groupId) : -1;
   const restored = [...tabs];
-  restored.splice(Math.min(index, tabs.length), 0, current ? { ...tab, group: current } : tab);
+  if (first < 0) {
+    restored.splice(index, 0, tab);
+  } else {
+    // The first member anchors the block. Later positions fold into the group automatically.
+    restored.splice(Math.max(first, index), 0, { ...tab, group: tabs[first].group });
+  }
   return groupBrowserTabs(restored);
 }
 
