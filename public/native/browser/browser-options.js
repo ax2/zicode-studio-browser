@@ -1,6 +1,7 @@
 import { t } from "../studio-browser-sdk.js";
 
 import { decorateBrowserCommands } from "./browser-menu-icons.js";
+import { createWebsiteShortcutList } from "./browser-website-shortcuts.js";
 import { setupRecentBrowserWindows } from "./browser-recent-windows.js";
 
 export function createBrowserOptions(startup, selectAll, { reopen = () => {}, canReopen = () => false, searchClosedTabs, windows, bookmarks, downloads, history, siteSettings, searchTabs, pageControls, find, fullscreen, searchSettings, pin, reader, openLocalPdf, translateSelection, screenshot, savePdf, print, developerTools, userAgentSettings, proxySettings, profileBackup, sessionTransfer, profileSync, startupBackup, websiteShortcuts } = {}) {
@@ -64,15 +65,13 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
       try {
         const items = await websiteShortcuts.list();
         if (!menu.open || revision !== request || !available() || !items.length) return;
-        const label = document.createElement("strong"); label.textContent = t("Website shortcuts");
-        shortcuts.append(label);
-        for (const item of items) {
-          const button = document.createElement("button");
-          button.type = "button"; button.className = "ui-button ui-button--secondary browser-site-shortcut";
-          button.textContent = item.title; button.title = item.url;
-          button.addEventListener("click", () => { menu.open = false; websiteShortcuts.open(item); });
-          shortcuts.append(button);
-        }
+        shortcuts.append(createWebsiteShortcutList(items, {
+          open(item) {
+            if (!menu.open || request !== revision || !available()) return;
+            menu.open = false;
+            websiteShortcuts.open(item);
+          },
+        }));
         shortcuts.hidden = false;
       } catch (error) {
         if (menu.open && request === revision) websiteShortcuts.report(error);

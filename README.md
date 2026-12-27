@@ -40,6 +40,8 @@ bun run test:native
 bun run smoke:native
 ```
 
+复核网站快捷入口时，在书签编辑器勾选「显示在网站快捷入口中」。选项菜单每页显示 6 个入口，新标签页每页显示 12 个。超出一页时，可以翻页或按标题、网址和中文路径搜索全部已标记的书签。在搜索框按向下键定位到结果，Home 和 End 跳到首尾，Page Up 和 Page Down 翻页。按回车打开聚焦项。新标签页沿用当前标签，选项菜单会另开一个标签。显示时可读的中文路径不会改变实际打开的网址。
+
 `verify` 运行前端测试、构建和快照打包，需要 Git 提交。`bun run test public/native/browser/browser-profile-sync.test.js` 可单独复核书签冲突审阅，使用合成的宿主回复。`test:native` 覆盖 SQLite 书签移动、排序和旧修订写入保护。原生冒烟测试在一次性目录启动三次服务，核对数据持久化、已关闭标签的选择性恢复、过期写入和同源限制。实际双机同步与离线重连仍需在受控环境验收。
 
 修改 package.json 版本后提交到 main，推送同名 vX.Y.Z 标签。Windows CI 通过后发布 studio-browser.json。仅 public/native/browser 下的应用 JS、测试与 CSS、中文词条和 scripts/pack.mjs 列出的原生模块与页面提取脚本会进入快照。独立调试宿主、SDK 副本、测试夹具与本地数据不会写回桌面仓库。
