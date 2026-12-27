@@ -1,22 +1,5 @@
-import { t } from "../studio-browser-sdk.js";
 import { labelControl } from "./browser-control-labels.js";
-
-// A page or group name may itself be a translation key. Translate only the
-// actions around it, in place, to preserve roving focus and drag state.
-export function labelBrowserTab(row, tab) {
-  const name = tab.title || tab.url;
-  if (tab.pinned) row.querySelector('[role="tab"]').setAttribute("aria-label", `${name} (${t("Pinned tab")})`);
-  const exit = row.querySelector(".browser-tab-close");
-  if (exit) {
-    exit.setAttribute("aria-label", `${t("Close tab")}: ${name}`);
-    exit.title = `${t("Close tab")} (Ctrl+W)`;
-  }
-  const unmute = row.querySelector(".browser-tab-unmute");
-  if (unmute) {
-    unmute.title = t("Unmute tab");
-    unmute.setAttribute("aria-label", `${unmute.title}: ${name}`);
-  }
-}
+import { createBrowserTabLabeler } from "./browser-tab-identity.js";
 
 // The tablist remains scrollable for dragging, touch and keyboard focus, while
 // explicit arrows replace its scrollbar. Resize does not steal page focus.
@@ -110,10 +93,9 @@ export function createBrowserTabStrip(host, newTab) {
   host.addEventListener("scroll", updateEdges, { passive: true });
   const resize = new ResizeObserver(() => refresh(true)); resize.observe(element);
   function refreshLanguage(tabs, ordering) {
-    const byId = new Map(tabs.map(tab => [tab.id, tab]));
+    const labelBrowserTab = createBrowserTabLabeler(tabs);
     for (const row of host.children) {
-      const tab = byId.get(row.dataset.browserTabId);
-      if (tab) labelBrowserTab(row, tab);
+      labelBrowserTab(row);
       ordering.describe(row.querySelector(title));
     }
   }
