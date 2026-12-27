@@ -1041,6 +1041,7 @@ export function setupBrowserApp(options = {}) {
       refreshNavigationLanguage?.();
       find.refreshMatchControls();
       paintStatus();
+      assistant?.firstElementChild?.refreshBrowserCaptureLanguage?.();
       checkComparison();
       if (siteSettingsPanel?.current()) siteSettingsPanel.panel.setBlockedPermissions(blockedPermissions.get(active));
       refreshDeveloperTools?.();

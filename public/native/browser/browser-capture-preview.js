@@ -1,6 +1,7 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBrowserCompare } from "./browser-compare.js";
 import { setCaptureLabel as setLabel } from "./browser-capture-status.js";
+import { refreshSelectionHeading, setCaptureName } from "./browser-capture-language.js";
 import { createBrowserCaptureMedia, hasImageLocator } from "./browser-capture-media.js";
 import { createBrowserCaptureFrames } from "./browser-capture-frames.js";
 import { createBrowserCaptureLinks } from "./browser-capture-links.js";
@@ -15,7 +16,12 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   let modelAssistant, compare, cancelDraft, draftCancelButton;
   const dialog = document.createElement(dock ? "section" : "dialog");
   dialog.className = dock ? "browser-capture-panel" : "browser-capture-dialog ui-panel";
-  if (!dock) dialog.setAttribute("aria-label", t("Page content"));
+  if (!dock) setCaptureName(dialog, "Page content");
+  const refreshers = [];
+  function localize(update) {
+    update();
+    refreshers.push(update);
+  }
   const isOpen = () => dialog.isConnected && (Boolean(dock) || dialog.open);
   const dismiss = (restoreFocus = false) => {
     modelAssistant?.dispose();
@@ -39,10 +45,9 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   setLabel(timeLabel, "Captured at");
   time.append(timeLabel, ` · ${capture.capturedAt}`);
   const text = document.createElement("textarea"); text.className = "ui-textarea browser-capture-text"; text.readOnly = true;
-  text.setAttribute("aria-label", t("Page content"));
-  text.setAttribute("data-i18n-aria-label", "Page content");
-  const pagePreview = `${capture.page.selection ? `${t("Selected text")}\n${capture.page.selection}\n\n` : ""}${capture.page.text}`;
-  text.value = pagePreview;
+  setCaptureName(text, "Page content");
+  const pagePreview = () => `${capture.page.selection ? `${t("Selected text")}\n${capture.page.selection}\n\n` : ""}${capture.page.text}`;
+  text.value = pagePreview();
   const recognizeImage = dock?.recognizeImage && (async (image, frame, language) => {
     if (busy || !isOpen()) return;
     setBusy(true);
@@ -56,8 +61,8 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     return modelAssistant?.reviewImage(() => dock.previewImage(image, frame));
   });
   const media = createBrowserCaptureMedia(capture.page, recognizeImage, reviewImage);
-  const frames = createBrowserCaptureFrames(capture.page, recognizeImage, reviewImage);
-  const tables = createBrowserCaptureTables(capture.page);
+  const frames = createBrowserCaptureFrames(capture.page, recognizeImage, reviewImage, localize);
+  const tables = createBrowserCaptureTables(capture.page, localize);
   const links = createBrowserCaptureLinks(capture.page, Boolean(prepareDraft || createNoteWriter || dock?.modelActions));
   const attachments = () => {
     const imageText = [...media.imageText(), ...frames.imageText()];
@@ -77,9 +82,8 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     selectionLabel.append(selectionScope, scopeText);
     selectionScope.addEventListener("change", () => {
       const name = selectionScope.checked ? "Selected text" : "Page content";
-      text.setAttribute("aria-label", t(name));
-      text.setAttribute("data-i18n-aria-label", name);
-      text.value = selectionScope.checked ? capture.page.selection : pagePreview;
+      setCaptureName(text, name);
+      text.value = selectionScope.checked ? capture.page.selection : pagePreview();
       text.setSelectionRange(0, 0);
       text.scrollTop = 0;
     });
@@ -249,7 +253,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       capture.page.images?.some(hasImageLocator) ||
       capture.page.frames?.some(frame => frame.imageLocator && frame.images?.some(hasImageLocator))
     );
-    clip = createBrowserNoteClip({ capture, writer: createNoteWriter(isOpen),
+    clip = createBrowserNoteClip({ capture, writer: createNoteWriter(isOpen), localize,
       isOpen,
       canSaveImageText,
       onOpened: dock ? undefined : () => dismiss(),
@@ -286,7 +290,12 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   dialog.append(actions);
   if (clip) dialog.append(clip.panel, clip.open);
   if (compare) dialog.append(compare.panel);
+  function refreshLanguage() {
+    if (capture.page.selection && !selectionScope?.checked) refreshSelectionHeading(text);
+    for (const update of refreshers) update();
+  }
   if (dock) {
+    dialog.refreshBrowserCaptureLanguage = refreshLanguage;
     dialog.checkBrowserComparison = compare?.checkSources;
     dialog.invalidateBrowserCapture = restoreFocus => {
       const ownedFocus = restoreFocus && dialog.contains(document.activeElement);
@@ -300,6 +309,8 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   } else {
     document.body.append(dialog);
     dialog.showModal();
+    window.addEventListener("zicode:locale-changed", refreshLanguage);
+    dialog.addEventListener("close", () => window.removeEventListener("zicode:locale-changed", refreshLanguage), { once: true });
   }
   (question ?? close).focus();
   text.setSelectionRange(0, 0); text.scrollTop = 0;
