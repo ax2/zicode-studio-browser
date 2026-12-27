@@ -1,5 +1,17 @@
 import { t } from "../studio-browser-sdk.js";
 import { sessionAddress } from "./browser-session-address.js";
+import { readableAddress } from "./browser-readable-address.js";
+
+// Both callers pass the exchange address after query and fragment removal.
+// Only the label is decoded. Exports still select by ID and restores use the reviewed tabs.
+export function sessionAddressLabel(url) {
+  const address = document.createElement("bdi");
+  address.dir = "ltr";
+  address.setAttribute("translate", "no");
+  address.textContent = readableAddress(url);
+  if (address.textContent !== url) address.title = url;
+  return address;
+}
 
 // Files can contain separate groups with the same name. Number only collisions,
 // using the group's first occurrence so buttons and rows refer to the same set.
@@ -64,10 +76,7 @@ export function createSessionSelection({ tabs, make, btn, save }) {
     // Some pages fall back to their full address as the tab title.
     const name = tab.title && tab.title !== tab.url && !/^https?:\/\//i.test(tab.title) ? tab.title : "";
     title.textContent = [String(index + 1), labels.get(group?.id), name].filter(Boolean).join(" · ");
-    const address = make("bdi");
-    address.dir = "ltr";
-    address.textContent = url;
-    details.append(title, address);
+    details.append(title, sessionAddressLabel(url));
     label.append(input, details);
     input.addEventListener("focus", () => label.scrollIntoView?.({ block: "nearest" }));
     list.append(label);
