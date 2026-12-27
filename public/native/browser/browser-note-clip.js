@@ -1,19 +1,29 @@
 import { t } from "../studio-browser-sdk.js";
 import { browserAnalysisLabel } from "./browser-analysis-source.js";
+import { captureLabel, captureValue, setCaptureName } from "./browser-capture-language.js";
+import { setCaptureLabel } from "./browser-capture-status.js";
 
-export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attachments = () => ({}), analysis, canStart = () => true, onOpened, canSaveImageText = false }) {
+export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attachments = () => ({}), analysis,
+  canStart = () => true, onOpened, canSaveImageText = false, localize = update => update() }) {
   let ready = false, busy = false, saved = false;
-  const node = (tag, className = "", text) => {
+  const node = (tag, className = "", key) => {
     const el = document.createElement(tag); el.className = className;
-    if (text !== undefined) el.textContent = text; return el;
+    if (key) setCaptureLabel(el, key);
+    return el;
   };
   const action = analysis ? "Save analysis to Notes" : "Save to Notes";
-  const button = node("button", "ui-button ui-button--secondary", t(action)); button.type = "button";
+  const button = node("button", "ui-button ui-button--secondary", action); button.type = "button";
   const panel = node("fieldset", "browser-note-clip"); panel.hidden = true;
-  panel.append(node("legend", "", t(action)));
-  const open = node("button", "ui-button ui-button--secondary hidden", t("Open saved note"));
+  panel.append(captureLabel(action, "legend"));
+  const open = node("button", "ui-button ui-button--secondary hidden", "Open saved note");
   open.type = "button"; open.hidden = true;
-  const field = (label, input) => { input.setAttribute("aria-label", t(label)); const el = node("label", "", t(label)); el.append(input); panel.append(el); return el; };
+  function field(label, input) {
+    setCaptureName(input, label);
+    const el = node("label");
+    el.append(captureLabel(label), input);
+    panel.append(el);
+    return el;
+  }
   const notebook = node("select", "ui-select"); field("Notebook", notebook);
   // The writer validates both titles by Unicode code point. HTML maxlength counts UTF-16 units.
   const notebookTitle = node("input", "ui-input"); notebookTitle.value = t("Web clippings");
@@ -24,23 +34,26 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
   const defaultTitle = analysis ? `${t(heading)} · ${sourceTitle}` : sourceTitle;
   title.value = [...defaultTitle].slice(0, 200).join(""); field("Note title", title);
   const mode = node("select", "ui-select");
-  const option = (value, label) => { const el = node("option", "", label); el.value = value; return el; };
+  const option = (value, element) => { element.value = value; return element; };
   const frameSelections = new Map();
   const framePreview = node("textarea", "ui-textarea");
   framePreview.readOnly = true; framePreview.rows = 2;
   let framePreviewLabel;
   if (!analysis) {
-    mode.append(option("page", t("Page content")));
-    if (capture.page.selection.trim()) mode.append(option("selection", t("Selected text")));
+    mode.append(option("page", captureLabel("Page content", "option")));
+    if (capture.page.selection.trim()) mode.append(option("selection", captureLabel("Selected text", "option")));
     for (const [index, frame] of (capture.page.frames ?? []).entries()) {
       if (!frame.selection?.trim()) continue;
       const value = `frame-selection-${index}`;
-      const name = t("Selected text from embedded page {number}").replace("{number}", String(index + 1));
-      const source = frame.title || frame.url || t("Inline frame");
       frameSelections.set(value, { index, text: frame.selection });
-      mode.append(option(value, `${name} · ${source}`));
+      const entry = option(value, node("option"));
+      localize(() => {
+        const name = t("Selected text from embedded page {number}").replace("{number}", String(index + 1));
+        entry.textContent = `${name} · ${frame.title || frame.url || t("Inline frame")}`;
+      });
+      mode.append(entry);
     }
-    if (canSaveImageText) mode.append(option("image-text", t("Only selected image text")));
+    if (canSaveImageText) mode.append(option("image-text", captureLabel("Only selected image text", "option")));
     field("Save content", mode);
     if (frameSelections.size) {
       framePreviewLabel = field("Selected text", framePreview);
@@ -48,9 +61,9 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     }
   }
   const status = node("p", "browser-note-clip-status"); status.setAttribute("role", "status"); status.tabIndex = -1;
-  const save = node("button", "ui-button ui-button--primary", t(analysis ? "Save analysis to notebook" : "Save page to notebook"));
+  const save = node("button", "ui-button ui-button--primary", analysis ? "Save analysis to notebook" : "Save page to notebook");
   save.type = "button"; save.disabled = true;
-  const selectImageText = node("p", "ui-muted", t("Select the recognized image text you want to save."));
+  const selectImageText = node("p", "ui-muted", "Select the recognized image text you want to save.");
   selectImageText.setAttribute("role", "status");
   selectImageText.hidden = true;
   if (canSaveImageText) panel.append(selectImageText);
@@ -64,7 +77,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
       framePreview.value = selection?.text ?? "";
     }
     if (canSaveImageText && !saved) {
-      save.textContent = t(imageTextOnly ? "Save image text to notebook" : "Save page to notebook");
+      setCaptureLabel(save, imageTextOnly ? "Save image text to notebook" : "Save page to notebook");
     }
     selectImageText.hidden = !missingImageText;
     save.disabled = !ready || missingImageText;
@@ -81,14 +94,15 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     if (busy || saved || !canStart() || !isOpen()) return;
     panel.hidden = false;
     if (ready) { notebook.focus(); return; }
-    status.textContent = t("Loading…");
+    setCaptureLabel(status, "Loading…");
     const { hadActionFocus, stillFocused } = holdActionFocus(button);
     busy = true; button.disabled = true;
     try {
       const notebooks = await writer.notebooks(); if (!isOpen()) return;
-      notebook.replaceChildren(...notebooks.map(v => option(v.id, v.title)), option("new", t("Create notebook")));
-      newTitle.hidden = notebook.value !== "new"; ready = true; updateScope(); status.textContent = "";
-    } catch (error) { if (isOpen()) status.textContent = String(error?.message ?? error); }
+      notebook.replaceChildren(...notebooks.map(v => option(v.id, captureValue(v.title, "option"))),
+        option("new", captureLabel("Create notebook", "option")));
+      newTitle.hidden = notebook.value !== "new"; ready = true; updateScope(); setCaptureLabel(status, "");
+    } catch (error) { if (isOpen()) showError(error); }
     finally { busy = false; button.disabled = false; }
     if (!isOpen() || panel.hidden) return;
     if (ready && stillFocused()) notebook.focus();
@@ -96,7 +110,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
   });
   save.addEventListener("click", async () => {
     if (!ready || save.disabled || busy || saved || !canStart() || !isOpen()) return;
-    status.textContent = t("Saving…");
+    setCaptureLabel(status, "Saving…");
     const { hadActionFocus, stillFocused } = holdActionFocus(save);
     busy = true; panel.disabled = true; button.disabled = true; setBusy(true);
     try {
@@ -106,9 +120,9 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
         mode.value === "page" ? attachments() : {};
       await writer.save({ notebookId: notebook.value === "new" ? null : notebook.value,
         notebookTitle: notebookTitle.value, title: title.value, selectionOnly: mode.value === "selection", ...content });
-      saved = true; status.textContent = t("Saved to Notes. The source and capture time are included.");
-      save.textContent = t("Saved to Notes");
-    } catch (error) { status.textContent = String(error?.message ?? error); }
+      saved = true; setCaptureLabel(status, "Saved to Notes. The source and capture time are included.");
+      setCaptureLabel(save, "Saved to Notes");
+    } catch (error) { showError(error); }
     finally { busy = false; setBusy(false); panel.disabled = saved; button.disabled = saved; }
     if (!isOpen() || panel.hidden) return;
     if (saved) {
@@ -119,7 +133,11 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
   open.addEventListener("click", () => {
     if (!saved || !canStart() || !isOpen()) return;
     try { writer.open(); onOpened?.(); }
-    catch { status.textContent = t("Page or destination changed. Read the page again."); }
+    catch { setCaptureLabel(status, "Page or destination changed. Read the page again."); }
   });
+  function showError(error) {
+    delete status.dataset.i18nText;
+    status.textContent = String(error?.message ?? error);
+  }
   return { button, panel, open, updateScope };
 }

@@ -1,4 +1,4 @@
-import { t } from "../studio-browser-sdk.js";
+import { captureLabel, captureSummary, setCaptureName } from "./browser-capture-language.js";
 import { appendPartialCapture } from "./browser-capture-status.js";
 
 export function selectCapturedLinks(links = [], linkIndexes) {
@@ -22,18 +22,14 @@ export function createBrowserCaptureLinks({ links = [], linksTruncated }, canAtt
 
   const element = document.createElement("details");
   element.className = "browser-capture-links";
-  const summary = document.createElement("summary");
-  summary.textContent = `${t("Page links")} (${links.length})`;
+  const summary = captureSummary("Page links", links.length);
   if (linksTruncated) appendPartialCapture(summary);
   element.append(summary);
 
   if (links.length) {
     if (canAttach) {
       const share = document.createElement("label");
-      const text = document.createElement("span");
-      text.dataset.i18nText = separateChoices ? "Include all page links" : "Include links in the page note or chat draft";
-      text.textContent = t(text.dataset.i18nText);
-      share.append(all, text);
+      share.append(all, captureLabel(separateChoices ? "Include all page links" : "Include links in the page note or chat draft"));
       element.append(share);
     }
     if (separateChoices) {
@@ -44,7 +40,7 @@ export function createBrowserCaptureLinks({ links = [], linksTruncated }, canAtt
     const list = document.createElement("ul");
     list.classList.toggle("browser-capture-link-choices", separateChoices);
     list.tabIndex = 0;
-    list.setAttribute("aria-label", t("Page links"));
+    setCaptureName(list, "Page links");
     for (const [index, { label, url }] of links.entries()) {
       const item = document.createElement("li");
       const value = document.createElement(separateChoices ? "span" : "p");
@@ -69,9 +65,7 @@ export function createBrowserCaptureLinks({ links = [], linksTruncated }, canAtt
     element.append(list);
   }
   if (linksTruncated) {
-    const warning = document.createElement("p");
-    warning.textContent = t("Only some page links are shown.");
-    element.append(warning);
+    element.append(captureLabel("Only some page links are shown.", "p"));
   }
   return { attachments, element };
 }

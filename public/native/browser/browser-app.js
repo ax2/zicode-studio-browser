@@ -1043,6 +1043,7 @@ export function setupBrowserApp(options = {}) {
       tabStripControls.refreshLanguage(tabs, ordering);
       find.refreshMatchControls();
       paintStatus();
+      assistant?.firstElementChild?.refreshBrowserCaptureLanguage?.();
       checkComparison();
       if (siteSettingsPanel?.current()) siteSettingsPanel.panel.setBlockedPermissions(blockedPermissions.get(active));
       refreshDeveloperTools?.();
