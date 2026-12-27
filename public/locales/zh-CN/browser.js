@@ -710,6 +710,10 @@ export default {
   "Clear selection": "清空选择",
   "Use a shorter folder name.": "请缩短文件夹名称。",
   "Window tabs changed. Cancel and review them again.": "窗口标签页已变化，请取消后重新核对。",
+  "Reload and keep selected tabs": "重新载入并保留所选标签页",
+  "Bookmarks changed. Reload to keep your folder name and selected tabs.": "书签已更新。重新载入可保留文件夹名称和所选标签页。",
+  "Could not reload bookmarks. Your selected tabs are still here.": "重新载入书签失败。已保留所选标签页，请重试。",
+  "Bookmarks reloaded. Check your selection before saving.": "书签已重新载入，请核对所选标签页后再保存。",
   "Could not save the folder. Cancel and reload bookmarks.": "无法保存文件夹，请取消后重新加载书签。",
   "No ordinary web tabs to bookmark in this window.": "当前窗口没有可收藏的普通网页。",
 };

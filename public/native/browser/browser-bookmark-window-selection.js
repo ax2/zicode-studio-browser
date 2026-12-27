@@ -83,9 +83,10 @@ export function createWindowBookmarkSelection(items, element, onChange) {
     refresh();
     visible[Math.min(index, visible.length - 1)].box.focus();
   });
-  function lock() {
-    search.disabled = all.disabled = review.disabled = true;
-    for (const { box } of rows) box.disabled = true;
+  function setLocked(locked) {
+    search.disabled = all.disabled = review.disabled = locked;
+    for (const { box } of rows) box.disabled = locked;
+    if (!locked) refresh();
   }
-  return { tools, list, selected, render, refresh, lock };
+  return { tools, list, selected, render, refresh, setLocked };
 }

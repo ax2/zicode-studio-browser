@@ -28,7 +28,9 @@ async function open(items = original) {
   owner.showModal();
   const save = vi.fn(), readWindow = vi.fn(async () => items);
   const library = { folders: [], bookmarks: [], revision: 1 };
-  await showWindowBookmarks({ owner, library, save, readWindow, run: action => action() });
+  const readLibrary = vi.fn(async () => ({ folders: [], bookmarks: [], revision: 2 }));
+  const acceptLibrary = vi.fn();
+  await showWindowBookmarks({ owner, library, save, readWindow, readLibrary, acceptLibrary, run: action => action() });
   const dialog = owner.querySelector(".browser-bookmark-window");
   const control = name => getByRole(dialog, "button", { name: t(name) });
   const search = getByRole(dialog, "searchbox", { name: t("Search tabs") });
@@ -36,7 +38,7 @@ async function open(items = original) {
   const boxes = () => [...dialog.querySelectorAll("li input[type=checkbox]")];
   const click = name => control(name).click();
   fireEvent.input(getByRole(dialog, "textbox"), { target: { value: " Reading " } });
-  return { dialog, control, click, search, filter, boxes, save, readWindow };
+  return { dialog, control, click, search, filter, boxes, save, readWindow, readLibrary, acceptLibrary };
 }
 
 it("finds readable and encoded paths, preserving the URL and window order across searches", async () => {
@@ -105,6 +107,79 @@ it("preserves duplicate tabs and keyboard focus when removing an item from revie
   expect(boxes()).toHaveLength(4);
   click("Cancel");
   expect(save).not.toHaveBeenCalled();
+});
+
+async function conflict() {
+  const ui = await open();
+  ui.filter("设计");
+  ui.click("Select matches");
+  ui.save.mockRejectedValueOnce("Bookmarks changed; reload before saving");
+  ui.click(submit);
+  const reload = await waitFor(() => ui.control("Reload and keep selected tabs"));
+  return { ...ui, reload };
+}
+
+it("keeps the selection while a failed or non-advancing read is retried without writing", async () => {
+  const { control, reload, search, boxes, readLibrary, acceptLibrary, save, click } = await conflict();
+  readLibrary.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ revision: 1, folders: [], bookmarks: [] });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    reload.click();
+    await waitFor(() => expect(readLibrary).toHaveBeenCalledTimes(attempt));
+    await waitFor(() => expect(reload.disabled).toBe(false));
+    expect(control(submit).disabled).toBe(true);
+    expect(boxes().every(box => box.checked)).toBe(true);
+    expect(search.value).toBe("设计");
+    expect(acceptLibrary).not.toHaveBeenCalled();
+  }
+  reload.click();
+  await waitFor(() => expect(acceptLibrary).toHaveBeenCalledTimes(1));
+  expect(control(submit).disabled).toBe(false);
+  expect(search.disabled).toBe(false);
+  expect(boxes().every(box => box.checked && !box.disabled)).toBe(true);
+  click("Cancel");
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it("rechecks the tab list after reading and ignores repeated requests", async () => {
+  const { control, reload, readLibrary, acceptLibrary, readWindow, save, dialog } = await conflict();
+  let resolve;
+  readLibrary.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  reload.click();
+  reload.click();
+  await waitFor(() => expect(readLibrary).toHaveBeenCalledTimes(1));
+  readWindow.mockResolvedValueOnce(original.slice(1));
+  resolve({ revision: 2, folders: [], bookmarks: [] });
+  await waitFor(() => expect(dialog.textContent).toContain(t("Window tabs changed. Cancel and review them again.")));
+  expect(control(submit).disabled).toBe(true);
+  expect(acceptLibrary).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it("never treats a window check failure as a rejected bookmark save", async () => {
+  const { control, readWindow, dialog, click, readLibrary, save } = await open();
+  click("Select all tabs");
+  readWindow.mockRejectedValueOnce(new Error("stale_bookmarks"));
+  click(submit);
+  await waitFor(() => expect(control("Cancel").disabled).toBe(false));
+  expect(dialog.textContent).not.toContain(t("Reload and keep selected tabs"));
+  expect(readLibrary).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("ignores a pending reload after cancellation", async () => {
+  const { reload, dialog, click, readLibrary, acceptLibrary, readWindow, save } = await conflict();
+  let resolve;
+  readLibrary.mockReturnValueOnce(new Promise(done => { resolve = done; }));
+  reload.click();
+  await waitFor(() => expect(readLibrary).toHaveBeenCalledTimes(1));
+  click("Cancel");
+  expect(dialog.open).toBe(false);
+  const checks = readWindow.mock.calls.length;
+  resolve({ revision: 2, folders: [], bookmarks: [] });
+  await readLibrary.mock.results[0].value;
+  expect(readWindow).toHaveBeenCalledTimes(checks);
+  expect(acceptLibrary).not.toHaveBeenCalled();
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
 it("checks the full window before saving and freezes selection while validating", async () => {
