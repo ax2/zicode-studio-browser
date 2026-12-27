@@ -3,7 +3,7 @@ import { t } from "../studio-browser-sdk.js";
 import { decorateBrowserCommands } from "./browser-menu-icons.js";
 import { setupRecentBrowserWindows } from "./browser-recent-windows.js";
 
-export function createBrowserOptions(startup, selectAll, { reopen = () => {}, canReopen = () => false, searchClosedTabs, windows, bookmarks, downloads, history, siteSettings, searchTabs, pageControls, find, fullscreen, searchSettings, pin, reader, openLocalPdf, translateSelection, screenshot, savePdf, print, developerTools, userAgentSettings, proxySettings, profileBackup, sessionTransfer, profileSync, startupBackup, websiteShortcuts } = {}) {
+export function createBrowserOptions(startup, selectAll, { reopen = () => {}, canReopen = () => false, searchClosedTabs, windows, bookmarks, downloads, history, siteSettings, searchTabs, pageControls, find, fullscreen, searchSettings, pin, reader, openLocalPdf, translateSelection, screenshot, savePdf, print, developerTools, userAgentSettings, proxySettings, profileBackup, sessionTransfer, profileSync, startupBackup, websiteShortcuts, startupModeHint } = {}) {
   const menu = document.createElement("details"); menu.className = "browser-options";
   const trigger = document.createElement("summary"); trigger.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost";
   trigger.title = t("Browser options"); trigger.setAttribute("aria-label", t("Browser options"));
@@ -86,7 +86,15 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
   const labelText = document.createElement("span");
   labelText.textContent = t("Start Studio in");
   labelText.dataset.i18nText = "Start Studio in";
-  label.append(labelText, startup);
+  label.append(labelText);
+  if (startupModeHint) {
+    const hint = document.createElement("small");
+    hint.id = "browser-startup-mode-hint";
+    hint.textContent = startupModeHint;
+    startup.setAttribute("aria-describedby", hint.id);
+    label.append(hint);
+  }
+  label.append(startup);
   const restore = document.createElement("button"); restore.type = "button"; restore.className = "ui-button ui-button--secondary browser-reopen";
   restore.textContent = t("Reopen closed tab"); restore.disabled = !canReopen();
   restore.dataset.i18nText = "Reopen closed tab";

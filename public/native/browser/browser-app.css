@@ -165,6 +165,18 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
   color: var(--text-secondary);
 }
 
+.browser-custom-search-editor .ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.browser-custom-search-editor .ui-button {
+  height: auto;
+  white-space: normal;
+  scroll-margin-block: var(--space-2);
+}
+
 .browser-custom-search output {
   overflow-wrap: anywhere;
 }
@@ -213,6 +225,19 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-menu-command[data-shortcut]::after { content: attr(data-shortcut); color: var(--text-secondary); font-size: var(--font-size-sm); white-space: nowrap; }
 .browser-developer-tools-context { margin: 0; padding-inline-start: calc(var(--space-4) + var(--space-4)); color: var(--text-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .browser-menu-settings label { padding: var(--space-1) var(--space-2); color: var(--text-secondary); }
+.browser-menu-settings .browser-tab-layout-choice {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+}
+.browser-preference-error {
+  padding-inline: var(--space-2);
+  scroll-margin-block: var(--space-2);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
 .browser-library-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-block-end: 1px solid var(--border); padding-block-end: var(--space-2); margin-block-end: var(--space-3); }
 .browser-library-heading h2 { margin: 0; font-size: var(--font-size-lg); }
 .browser-assistant h2 { margin-block: 0 var(--space-2); font-size: var(--font-size-lg); }
