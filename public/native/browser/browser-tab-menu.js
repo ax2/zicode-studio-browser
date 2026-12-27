@@ -8,7 +8,7 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
   menu.setAttribute("role", "menu");
   menu.hidden = true;
   doc.body.append(menu);
-  let tabId;
+  let tabId, openedLeft, openedTop;
 
   function close(restoreFocus = false) {
     if (menu.hidden) return;
@@ -33,6 +33,8 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
     event.preventDefault();
     event.stopPropagation();
     tabId = id;
+    openedLeft = host.scrollLeft;
+    openedTop = host.scrollTop;
     menu.setAttribute("aria-label", t("Tab actions"));
     for (const { label, action, disabled, hint } of actions) {
       const item = doc.createElement("button");
@@ -91,7 +93,10 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
   const dismissOutside = event => { if (!menu.contains(event.target)) close(); };
   doc.addEventListener("pointerdown", dismissOutside, true);
   doc.addEventListener("focusin", dismissOutside);
-  host.addEventListener("scroll", () => close(true), { passive: true });
+  host.addEventListener("scroll", () => {
+    // Revealing the focused tab can queue a scroll event before the menu opens.
+    if (!menu.hidden && (host.scrollLeft !== openedLeft || host.scrollTop !== openedTop)) close(true);
+  }, { passive: true });
   view.addEventListener("resize", () => close(true));
   view.addEventListener("zicode:locale-changed", () => close(true));
   return { close };
