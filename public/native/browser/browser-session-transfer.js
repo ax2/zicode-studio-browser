@@ -75,6 +75,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       }
     }, save),
   );
+  save.classList.add("ui-button--primary");
   const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });
   const choose = btn("Review session file", () =>
     run(async () => {
