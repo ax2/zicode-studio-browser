@@ -1,4 +1,13 @@
 import { t } from "../studio-browser-sdk.js";
+import { readableAddress } from "./browser-readable-address.js";
+
+export function indexComparisonTabs(tabs) {
+  return new Map(tabs.map(({ id, group }, index) => [id, { group, position: index + 1 }]));
+}
+
+export function comparisonPosition(tab) {
+  return tab ? t("Tab {number}").replace("{number}", String(tab.position)) : t("Browser tab is no longer available");
+}
 
 // Window positions are local UI state. Keep them off the sources passed to the draft and model.
 export function createComparisonTabLabels(panel, getTabs) {
@@ -14,18 +23,22 @@ export function createComparisonTabLabels(panel, getTabs) {
   }
   function refresh() {
     if (!getTabs || panel.hidden) return;
-    const tabs = new Map(getTabs().map(({ id, group }, index) => [id, { position: index + 1, name: group?.name }]));
+    let changed = false;
+    const tabs = indexComparisonTabs(getTabs());
     for (const node of panel.querySelectorAll(".browser-comparison-tab")) {
       const tab = tabs.get(owners.get(node));
-      const label = tab ? t("Tab {number}").replace("{number}", String(tab.position)) : t("Browser tab is no longer available");
-      if (node.textContent === (tab?.name ? `${label} · ${tab.name}` : label)) continue;
+      const label = comparisonPosition(tab);
+      const group = tab?.group?.name;
+      if (node.textContent === (group ? `${label} · ${group}` : label)) continue;
+      changed = true;
       node.textContent = label;
-      if (tab?.name) {
+      if (group) {
         const name = document.createElement("bdi");
-        name.textContent = tab.name;
+        name.textContent = group;
         node.append(" · ", name);
       }
     }
+    return changed;
   }
   return { marker, refresh };
 }
@@ -35,7 +48,8 @@ export function comparisonTabDetails(source, marker) {
   detail.setAttribute("translate", "no");
   const address = document.createElement("bdi");
   address.dir = "ltr";
-  address.textContent = source.url;
+  address.textContent = readableAddress(source.url);
+  if (address.textContent !== source.url) address.title = source.url;
   if (source.title) {
     const title = document.createElement("bdi");
     title.textContent = source.title;
