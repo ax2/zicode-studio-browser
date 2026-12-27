@@ -24,6 +24,69 @@ fn add(store: &mut Store, owner: &str, title: &str) {
         )
         .unwrap();
 }
+
+fn remove_selected(ids: &[i64]) -> Request {
+    serde_json::from_value(serde_json::json!({"kind":"removeSelected", "ids":ids})).unwrap()
+}
+
+#[test]
+fn remove_selected_preserves_other_visits_and_newer_writes_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    for _ in 0..53 {
+        add(&mut store, "one", "Same page");
+    }
+    let first = list(&mut store, "one", "", None);
+    let tail = list(&mut store, "one", "", first.next_before);
+    let selected = [first.entries[0].id, tail.entries[1].id];
+    add(&mut store, "two", "Different profile");
+    add(&mut store, "one", "Newer");
+    let receipt = store.history("one", remove_selected(&selected)).unwrap();
+    assert_eq!(receipt.entries[0].title, "Newer");
+    assert_eq!(receipt.latest_id, receipt.entries[0].id);
+    drop(store);
+    let mut store = Store::open(root.path()).unwrap();
+    let restored = list(&mut store, "one", "", None);
+    assert_eq!(restored.entries, receipt.entries);
+    let remaining = list(&mut store, "one", "", restored.next_before);
+    let mut expected = first.entries[1..].to_vec();
+    expected.extend([tail.entries[0].clone(), tail.entries[2].clone()]);
+    let mut actual = restored.entries[1..].to_vec();
+    actual.extend(remaining.entries);
+    assert_eq!(actual, expected);
+    assert_eq!(list(&mut store, "two", "", None).entries.len(), 1);
+}
+
+#[test]
+fn remove_selected_rolls_back_the_whole_request_on_a_missing_or_foreign_visit() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    add(&mut store, "a", "Retained");
+    add(&mut store, "b", "Other owner");
+    let before = list(&mut store, "a", "", None);
+    let own = before.latest_id;
+    let foreign = list(&mut store, "b", "", None).latest_id;
+    add(&mut store, "a", "Removed elsewhere");
+    let stale = list(&mut store, "a", "", None).latest_id;
+    let mut peer = Store::open(root.path()).unwrap();
+    peer.history("a", Request::Remove { id: stale }).unwrap();
+    for ids in [
+        vec![],
+        vec![own, own],
+        vec![own, 0],
+        vec![own, -1],
+        vec![own, foreign],
+        vec![own, stale],
+    ] {
+        assert!(store.history("a", remove_selected(&ids)).is_err());
+        assert_eq!(list(&mut peer, "a", "", None).entries, before.entries);
+        assert_eq!(list(&mut peer, "b", "", None).latest_id, foreign);
+    }
+    assert!(serde_json::from_value::<Request>(serde_json::json!({
+        "kind": "removeSelected", "ids": [own], "owner": "b"
+    }))
+    .is_err());
+}
 #[test]
 fn late_title_is_scoped_to_one_visit_and_never_restores_deleted_history() {
     let dir = tempfile::tempdir().unwrap();
@@ -141,6 +204,97 @@ fn invalid_urls_and_requests_never_mutate_history() {
         .is_err());
     assert_eq!(list(&mut store, "a", "", None).entries.len(), 1);
 }
+#[test]
+fn readable_paths_preserve_escapes_and_never_decode_other_components() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let base = "https://docs.example";
+    let path = "/%e8%ae%be%E8%AE%A1/Guide%2F%25_!";
+    let mut record = |suffix: &str| {
+        store
+            .record_visit(
+                "a",
+                &format!("{base}{suffix}"),
+                "Page",
+                "2026-12-26T10:00:00Z",
+            )
+            .unwrap()
+    };
+    let exact = record(path);
+    let mixed = record("/设%E8%AE%A1/Guide");
+    let reversed = record("/%E8%AE%BE计/Guide");
+    let raw = record("/设计/Guide");
+    record(&format!("/?q={path}"));
+    record(&format!("/#{path}"));
+    record("/%FF%E2%80%AE%C2%A0");
+    let broken = record("/%ZZ%E4%B8%AD%80%C3%A9%BF/%F0%9F%97%82");
+    let mut ids = |q| {
+        list(&mut store, "a", q, None)
+            .entries
+            .iter()
+            .map(|v| v.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids("设计/GUIDE"), [raw, reversed, mixed, exact]);
+    assert_eq!(ids("DOCS.example/设计/guide%2f%25_!"), [exact]);
+    assert_eq!(ids("%ZZ中%80é%BF/🗂"), [broken]);
+    for term in ["设计/Guide/", "\u{202e}", "\u{a0}", "É", "🗂!"] {
+        assert!(ids(term).is_empty(), "{term}");
+    }
+    assert_eq!(ids("%E8%AE%BE").len(), 4);
+    assert_eq!(
+        list(&mut store, "a", "设计", None).entries[3].url,
+        format!("{base}{path}")
+    );
+}
+
+#[test]
+fn decoded_matches_are_scoped_and_filtered_before_lookahead_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let mut store = Store::open(root.path()).unwrap();
+    let mut ids = Vec::new();
+    let url = "https://docs.example/%E4%B8%AD";
+    let at = "2026-12-26T10:00:00Z";
+    for _ in 0..53 {
+        ids.push(store.record_visit("a", url, "Doc", at).unwrap());
+        for other in [
+            "https://other.example/%E4%B8%AD",
+            "https://docs.example/?q=%E4%B8%AD",
+        ] {
+            store.record_visit("a", other, "Doc", at).unwrap();
+        }
+        store.record_visit("b", url, "Doc", at).unwrap();
+    }
+    ids.reverse();
+    let latest = store
+        .record_visit("a", url, "Doc", "2020-01-01T10:00:00Z")
+        .unwrap();
+    drop(store);
+    let mut store = Store::open(root.path()).unwrap();
+    let page = |before| Request::List {
+        query: "中".into(),
+        filters: Some(Filters {
+            host: Some("DOCS.example".into()),
+            from: Some("2026-12-25".into()),
+            to: Some("2026-12-27".into()),
+        }),
+        before,
+    };
+    let first = store.history("a", page(None)).unwrap();
+    let last = store.history("a", page(first.next_before)).unwrap();
+    assert_eq!(first.entries.len(), 50);
+    assert_eq!(first.next_before, Some(ids[49]));
+    assert!(last.next_before.is_none());
+    assert_eq!(last.latest_id, latest);
+    let found: Vec<_> = first
+        .entries
+        .iter()
+        .chain(&last.entries)
+        .map(|v| v.id)
+        .collect();
+    assert_eq!(found, ids);
+}
+
 #[test]
 fn history_filters_match_local_days_and_exact_hosts_before_paging() {
     use chrono::TimeZone;
