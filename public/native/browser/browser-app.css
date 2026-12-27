@@ -30,17 +30,34 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 }
 .browser-page-area { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .browser-page-body { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.browser-tab-strip--vertical { flex: 0 0 clamp(6rem, 18%, 13rem); align-items: stretch; min-height: 0; }
+.browser-page-body:has(> .browser-tab-strip--vertical) { container: browser-page / size; }
+.browser-tab-strip--vertical {
+  /* Keep Close stationary when Unmute disappears under the pointer. */
+  --tab-action-space: calc(var(--control-height-xs) + var(--space-0-5));
+  --tab-strip-min: calc(var(--control-height-md) + var(--space-2) + 2 * var(--tab-action-space));
+  flex: 0 0 max(var(--tab-strip-min), clamp(6rem, 18%, 13rem));
+  align-items: stretch;
+  min-height: 0;
+}
 .browser-tab-strip--vertical, .browser-tab-strip--vertical .browser-tabs-frame, .browser-tab-strip--vertical .browser-tabs { flex-direction: column; }
 .browser-tab-strip--vertical .browser-tabs-frame { align-items: stretch; min-height: 0; }
 .browser-tab-strip--vertical .browser-tabs { overflow: hidden auto; min-height: 0; }
 .browser-tab-strip--vertical .browser-tab { flex: none; min-width: 0; max-width: none; }
 .browser-tab-strip--vertical .browser-tab[data-pinned] { position: relative; inset-inline-start: auto; }
-.browser-tab-strip--vertical .browser-tab[data-pinned] .browser-tab-label { display: inline; }
+.browser-tab-strip--vertical [data-pinned] .browser-tab-label { display: inline; }
 @container (max-width: 560px) {
-  .browser-tab-strip--vertical { flex-basis: calc(var(--control-height-md) + var(--space-2)); }
-  .browser-tab-strip--vertical .browser-tab-title { justify-content: center; padding-inline: 0; }
+  .browser-tab-strip--vertical { flex-basis: var(--tab-strip-min); }
+  .browser-tab-strip--vertical .browser-tab .browser-tab-title { justify-content: flex-start; padding-inline: var(--space-2) 0; }
   .browser-tab-strip--vertical .browser-tab .browser-tab-label { display: none; }
+}
+/* In short panes, put New tab alongside the list to leave room for a full row. */
+@container browser-page (max-height: 6rem) {
+  .browser-tab-strip--vertical {
+    flex-direction: row;
+    flex-basis: max(clamp(6rem, 18%, 13rem), calc(var(--tab-strip-min) + var(--control-height-md) + var(--space-1)));
+    padding-block: 0;
+  }
+  .browser-tab-strip--vertical > button { flex: 0 0 var(--control-height-md); align-self: center; padding-inline: 0; }
 }
 .browser-viewport { flex: 1; min-width: 0; min-height: 0; overflow: hidden; text-align: center; }
 .browser-viewport:not(:empty):not(:has(> *)) {
