@@ -11,7 +11,11 @@ export function showBrowserTabGroup({ tab, tabs, onSave, onClose }) {
   select.setAttribute("aria-label", t("Tab group"));
   const groups = new Map(tabs.filter(item => item.group).map(item => [item.group.id, item.group]));
   select.add(new Option(t("No tab group"), ""));
-  for (const group of groups.values()) select.add(new Option(group.name, group.id));
+  for (const group of groups.values()) {
+    const option = new Option(group.name, group.id);
+    option.setAttribute("translate", "no");
+    select.add(option);
+  }
   select.add(new Option(t("Create tab group"), "new"));
   select.value = tab.group?.id ?? (groups.size ? "" : "new");
   const name = document.createElement("input");

@@ -759,6 +759,7 @@ export function setupBrowserApp(options = {}) {
     tabsHost.replaceChildren();
     for (const tab of tabs) {
       const item = document.createElement("div"); item.className = "browser-tab";
+      item.setAttribute("translate", "no");
       const button = makeButton(tab.title || tab.url, () => select(tab.id));
       button.setAttribute("role", "tab"); button.setAttribute("aria-selected", String(tab.id === active));
       button.title = tab.localPdf || tab.localDocument ? tab.title : tab.url; button.classList.add("browser-tab-title");
