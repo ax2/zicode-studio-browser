@@ -24,6 +24,29 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
     report("此操作需要桌面端 · Desktop only");
     throw Error("Desktop only");
   };
+  async function fullscreen(enabled) {
+    const root = document.documentElement;
+    const active = document.fullscreenElement === root;
+    if (enabled === undefined || enabled === active) return { fullscreen: active };
+    if (typeof enabled !== "boolean") throw Error("Invalid fullscreen setting");
+    if (!active && document.fullscreenElement) {
+      throw Error(zh ? "请先退出其他内容的全屏模式。" : "Exit the other fullscreen view first.");
+    }
+    if (!document.exitFullscreen || (enabled && (!document.fullscreenEnabled || !root.requestFullscreen))) {
+      throw Error(zh ? "此浏览器未启用全屏功能。" : "Fullscreen is unavailable in this browser.");
+    }
+    const failure = enabled
+      ? (zh ? "未能进入全屏，请检查浏览器权限。" : "Could not enter fullscreen. Check your browser permissions.")
+      : (zh ? "未能退出全屏，请按 Esc。" : "Could not exit fullscreen. Press Esc.");
+    try {
+      if (enabled) await root.requestFullscreen();
+      else await document.exitFullscreen();
+    } catch {
+      throw Error(failure);
+    }
+    if ((document.fullscreenElement === root) !== enabled) throw Error(failure);
+    return { fullscreen: enabled };
+  }
   async function navigate(tab, url, action) {
     const page = pages.get(tab);
     if (!page) throw Error("Unknown tab");
@@ -72,7 +95,7 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
     const { kind, tab } = req;
     switch (kind) {
       case "status": return { surfaceRevision: 0, tabs: [] };
-      case "fullscreen": return req.enabled === undefined ? { fullscreen: false } : unsupported();
+      case "fullscreen": return fullscreen(req.enabled);
       case "create":
         pages.set(req.tabId, { index: -1, urls: [], zoom: validZoom(req.zoom) ? req.zoom : 1, muted: req.muted });
         return navigate(req.tabId, req.url, req.restore ? "restore" : "create");
