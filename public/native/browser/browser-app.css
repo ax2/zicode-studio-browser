@@ -32,13 +32,13 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-page-body { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .browser-page-body:has(> .browser-tab-strip--vertical) { container: browser-page / size; }
 .browser-tab-strip--vertical {
+  /* Keep Close stationary when Unmute disappears under the pointer. */
   --tab-action-space: calc(var(--control-height-xs) + var(--space-0-5));
-  --tab-strip-min: calc(var(--control-height-md) + var(--space-2) + var(--tab-action-space) + var(--tab-mute-space, 0px));
+  --tab-strip-min: calc(var(--control-height-md) + var(--space-2) + 2 * var(--tab-action-space));
   flex: 0 0 max(var(--tab-strip-min), clamp(6rem, 18%, 13rem));
   align-items: stretch;
   min-height: 0;
 }
-.browser-tab-strip--vertical:has(.browser-tab-unmute) { --tab-mute-space: var(--tab-action-space); }
 .browser-tab-strip--vertical, .browser-tab-strip--vertical .browser-tabs-frame, .browser-tab-strip--vertical .browser-tabs { flex-direction: column; }
 .browser-tab-strip--vertical .browser-tabs-frame { align-items: stretch; min-height: 0; }
 .browser-tab-strip--vertical .browser-tabs { overflow: hidden auto; min-height: 0; }
