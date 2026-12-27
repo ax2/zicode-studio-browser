@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
-import { createSessionSelection, sessionAddressLabel, sessionGroupLabels } from "./browser-session-selection.js";
+import { createSessionSelection, sessionAddressLabel } from "./browser-session-selection.js";
+import { createTabGroupLabel } from "./browser-tab-group-labels.js";
 import { groupBrowserTabs } from "./browser-tab-order.js";
 
 export function showSessionTransfer({ state, request, restored, onClose }) {
@@ -90,13 +91,13 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       review = result;
       const urls = make("ol");
       const ordered = groupBrowserTabs(review.tabs);
-      const labels = sessionGroupLabels(ordered);
+      const groupLabel = createTabGroupLabel(ordered);
       for (const tab of ordered) {
         const li = make("li");
         if (tab.group?.name) {
           const group = make("bdi");
           group.setAttribute("translate", "no");
-          group.textContent = labels.get(tab.group.id);
+          group.textContent = groupLabel(tab.group);
           li.append(group);
         }
         li.append(sessionAddressLabel(tab.url));
