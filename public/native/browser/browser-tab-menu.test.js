@@ -20,6 +20,22 @@ function setup() {
   return { api, host, tab, menu, items, actions, focusTab };
 }
 
+it.each(["scrollLeft", "scrollTop"])("ignores a delayed %s event from revealing the tab, but closes on a subsequent move", axis => {
+  const { api, host, tab, menu, focusTab } = setup();
+  api.close();
+  tab.focus();
+  host[axis] = 120;
+  fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+  fireEvent.scroll(host);
+  expect(menu.hidden).toBe(false);
+  expect(document.activeElement).toBe(menu.querySelector("button"));
+  host[axis] = 148;
+  fireEvent.scroll(host);
+  expect(menu.hidden).toBe(true);
+  expect(focusTab).toHaveBeenCalledExactlyOnceWith("source");
+  expect(document.activeElement).toBe(tab);
+});
+
 it("cycles matching localized initial letters and skips disabled actions without invoking them", () => {
   const { menu, items, actions } = setup();
   expect(document.activeElement).toBe(items[0]);
