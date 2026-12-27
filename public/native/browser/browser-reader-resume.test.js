@@ -1,0 +1,119 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { showBrowserReader } from "./browser-reader.js";
+
+const url = "https://docs.example/guide";
+const reference = "https://reading.example/";
+const originalShow = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, "showModal");
+
+let height, starts;
+beforeEach(() => {
+  height = 634;
+  starts = [1228, 2410, 3510];
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", {
+    configurable: true,
+    value() {
+      this.open = true;
+      const region = this.querySelector(".browser-reader-scroll");
+      Object.defineProperty(region, "clientHeight", { get: () => height });
+      region.getBoundingClientRect = () => ({ top: 50 });
+      this.querySelectorAll(".browser-reader-link").forEach((link, index) => {
+        link.getBoundingClientRect = () => ({ top: 50 + starts[index] - region.scrollTop, height: 25 });
+      });
+      this.querySelectorAll("h2").forEach((heading, index) => {
+        heading.getBoundingClientRect = () => ({ top: 50 + [2300, 3100][index] - region.scrollTop });
+      });
+    },
+  });
+});
+afterEach(() => {
+  document.querySelector(".browser-reader-dialog")?.remove();
+  if (originalShow) Object.defineProperty(HTMLDialogElement.prototype, "showModal", originalShow);
+  else delete HTMLDialogElement.prototype.showModal;
+});
+
+function read(position, { destination = reference, label = "map", first = "ferry", pageUrl = url } = {}) {
+  const open = vi.fn();
+  const block = (text, href) => ({
+    kind: "paragraph", text, links: [{ start: 0, end: text.length, url: href }],
+  });
+  showBrowserReader({ url: pageUrl, blocks: [
+    block(first, `${url}#ferry`), { kind: "h2", text: "Ferry", fragment: "ferry" },
+    block("weekend", `${url}#weekend`), { kind: "h2", text: "Weekend", fragment: "weekend" },
+    block(label, destination),
+  ] }, vi.fn(), position, open);
+  const dialog = document.querySelector(".browser-reader-dialog");
+  const region = dialog.querySelector(".browser-reader-scroll");
+  const [ferry, weekend, map] = region.querySelectorAll(".browser-reader-link");
+  const back = dialog.querySelector("header button");
+  return { dialog, region, ferry, weekend, map, back, open };
+}
+
+function followReference() {
+  const { dialog, region, ferry, weekend, map, open } = read();
+  region.scrollTop = 924;
+  ferry.click();
+  weekend.click();
+  region.scrollTop = 3205;
+  map.click();
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(open.mock.calls[0][0]).toBe(reference);
+  dialog.remove();
+  return structuredClone(open.mock.calls[0][1]);
+}
+
+it("resumes a reference in a shorter window without opening it again", () => {
+  const position = followReference();
+  height = 254;
+  starts[2] = 4367;
+  const { region, map, open } = read(position);
+  expect(document.activeElement).toBe(map);
+  const offset = map.getBoundingClientRect().top - region.getBoundingClientRect().top;
+  expect(offset).toBeGreaterThanOrEqual(0);
+  expect(offset + 25).toBeLessThanOrEqual(height);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("preserves the source offset and both chapter jumps through a fresh reader dialog", () => {
+  const position = followReference();
+  starts = [1550, 3180, 4367];
+  const { region, map, ferry, weekend, back } = read(position);
+  expect(document.activeElement).toBe(map);
+  expect(region.scrollTop).toBe(4062);
+  expect(back.hidden).toBe(false);
+  back.click();
+  expect(document.activeElement).toBe(weekend);
+  expect(region.scrollTop).toBe(3070);
+  back.click();
+  expect(document.activeElement).toBe(ferry);
+  expect(region.scrollTop).toBe(1246);
+  expect(back.hidden).toBe(true);
+});
+
+it.each([
+  { destination: "https://reading.example/other" },
+  { label: "a different map" },
+  { pageUrl: "https://docs.example/other" },
+])("does not focus a different source at the same link index (%o)", changes => {
+  const { region, back, open } = read(followReference(), changes);
+  expect(document.activeElement).toBe(region);
+  expect(back.hidden).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("discards a changed chapter path without losing the matching external link", () => {
+  const { map, back } = read(followReference(), { first: "another ferry" });
+  expect(document.activeElement).toBe(map);
+  expect(back.hidden).toBe(true);
+});
+
+it("retains the same position across repeated visits to a reference", () => {
+  const first = read(followReference());
+  expect(first.region.scrollTop).toBe(3205);
+  first.map.click();
+  first.dialog.remove();
+  const next = read(first.open.mock.calls[0][1]);
+  expect(document.activeElement).toBe(next.map);
+  expect(next.region.scrollTop).toBe(3205);
+  next.back.click();
+  expect(document.activeElement).toBe(next.weekend);
+});
