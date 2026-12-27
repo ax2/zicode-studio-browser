@@ -1,9 +1,14 @@
 import { t } from "../studio-browser-sdk.js";
 
+export function setCaptureLabel(element, key) {
+  if (key) element.dataset.i18nText = key;
+  else delete element.dataset.i18nText;
+  element.textContent = key ? t(key) : "";
+}
+
 export function appendPartialCapture(summary) {
   const hint = document.createElement("span");
-  hint.dataset.i18nText = "Partial capture";
-  hint.textContent = t("Partial capture");
+  setCaptureLabel(hint, "Partial capture");
   summary.append(" · ", hint);
 }
 

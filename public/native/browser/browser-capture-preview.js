@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBrowserCompare } from "./browser-compare.js";
+import { setCaptureLabel as setLabel } from "./browser-capture-status.js";
 import { createBrowserCaptureMedia, hasImageLocator } from "./browser-capture-media.js";
 import { createBrowserCaptureFrames } from "./browser-capture-frames.js";
 import { createBrowserCaptureLinks } from "./browser-capture-links.js";
@@ -8,11 +9,6 @@ import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { createBrowserModelAssistant } from "./browser-model-assistant.js";
 import { browserDraftPrompt } from "./browser-chat-draft.js";
 import { browserTranslationSource } from "./browser-translation.js";
-
-function setLabel(element, key) {
-  element.dataset.i18nText = key;
-  element.textContent = t(key);
-}
 
 export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWriter, comparison, opensChat = false, dock) {
   let busy = false, busyCount = 0;
