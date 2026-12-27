@@ -24,7 +24,7 @@ export function setupOptionsLayout(menu, trigger, panel) {
   }
 
   menu.addEventListener("toggle", () => {
-    observer?.disconnect();
+    observer?.disconnect?.();
     if (!menu.open) {
       view.removeEventListener("resize", position);
       return;
@@ -34,7 +34,8 @@ export function setupOptionsLayout(menu, trigger, panel) {
     // Wrapping toolbar controls and a resized workspace can move the trigger
     // without changing the outer window size.
     if (typeof ResizeObserver === "function") {
-      observer = new ResizeObserver(position);
+      observer ??= new ResizeObserver(position);
+      if (!observer.disconnect) return;
       observer.observe(menu.closest(".browser-navigation") ?? trigger);
       const browser = menu.closest(".studio-browser");
       if (browser) observer.observe(browser);

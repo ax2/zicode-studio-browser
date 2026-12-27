@@ -91,3 +91,16 @@ it("tracks changes of toolbar height while open and disconnects on dismiss", () 
   refresh();
   expect(rect).not.toHaveBeenCalled();
 });
+
+it("still follows window size without starting a watcher that cannot be disconnected", () => {
+  const observe = vi.fn();
+  vi.stubGlobal("ResizeObserver", class { observe = observe; });
+  const { panel, toggle } = fixture();
+  expect(observe).not.toHaveBeenCalled();
+  vi.stubGlobal("innerHeight", 760);
+  window.dispatchEvent(new Event("resize"));
+  expect(panel.hasAttribute("data-above")).toBe(false);
+  toggle(false);
+  toggle(true);
+  expect(observe).not.toHaveBeenCalled();
+});
