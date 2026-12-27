@@ -97,9 +97,15 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       },
     });
   };
+  function folderLabel(tag, className, id, title) {
+    const node = el(tag, className, title);
+    // Only the root and "All bookmarks" are UI labels. Real folder names are user content.
+    if (id && id !== "*") node.setAttribute("translate", "no");
+    return node;
+  }
   function folderSelect(label, value, excludedId = null, all = false) {
     const select = el("select", "ui-select"); select.setAttribute("aria-label", t(label));
-    const add = (id, title) => { const option = el("option", "", title); option.value = id; select.append(option); };
+    const add = (id, title) => { const option = folderLabel("option", "", id, title); option.value = id; select.append(option); };
     if (all) add("*", t("All bookmarks")); add("", t("Bookmarks root"));
     for (const folder of folderOptions(library.folders, excludedId)) add(folder.id, folder.title);
     select.value = value ?? ""; return select;
@@ -242,7 +248,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     const lookup = createBookmarkSearch();
     const describeLocation = parent => index.describe(parent);
     const locationLabel = parent => {
-      const label = el("span", "browser-bookmark-path", describeLocation(parent));
+      const label = folderLabel("span", "browser-bookmark-path", parent, describeLocation(parent));
       label.title = label.textContent;
       return label;
     };
@@ -257,7 +263,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
       renderList(0, target);
     };
     const folderButton = (id, title, className, target) => {
-      const link = el("button", className, title);
+      const link = folderLabel("button", className, id, title);
       link.type = "button";
       link.addEventListener("click", () => openFolder(id, target));
       return link;
@@ -274,7 +280,7 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
         const divider = el("span", "", "/"); divider.setAttribute("aria-hidden", "true");
         location.append(link, divider);
       }
-      const current = el("span", "browser-bookmark-path", currentFolder.title);
+      const current = folderLabel("span", "browser-bookmark-path", currentFolder.id, currentFolder.title);
       current.title = currentFolder.title;
       current.tabIndex = -1;
       current.setAttribute("aria-current", "location");
@@ -296,7 +302,10 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     function bookmarkRow(bookmark, position) {
       const row = el("div", "browser-bookmark-row"); row.setAttribute("role", "listitem"); row.dataset.bookmarkId = bookmark.id;
       const details = el("div", "browser-bookmark-details");
-      const open = button("", async () => { if (!await guard.confirm()) return; await onOpen(bookmark); dialog.close(); }); open.textContent = bookmark.title; open.setAttribute("aria-label", `${t("Open bookmark")}: ${bookmark.title}`);
+      const open = button("", async () => { if (!await guard.confirm()) return; await onOpen(bookmark); dialog.close(); });
+      open.setAttribute("translate", "no");
+      open.textContent = bookmark.title;
+      open.setAttribute("aria-label", `${t("Open bookmark")}: ${bookmark.title}`);
       const source = el("span", "browser-bookmark-url", lookup.address(bookmark.url));
       source.id = `browser-bookmark-url-${position}`;
       source.title = bookmark.url;

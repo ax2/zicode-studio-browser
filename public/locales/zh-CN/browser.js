@@ -252,6 +252,7 @@ export default {
   "Deselect this page": "取消选中本页",
   "Back to selection": "返回选择",
   "Confirm move": "确认移动",
+  "Move 1 bookmark to {folder}": "将 1 条书签移至「{folder}」",
   "Move {count} bookmarks to {folder}": "将 {count} 条书签移至「{folder}」",
   "Bookmarks already in the destination cannot be selected.": "已在目标目录的书签不可选。",
   "Bookmark view": "书签视图",
