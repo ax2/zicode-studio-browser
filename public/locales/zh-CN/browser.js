@@ -353,7 +353,7 @@ export default {
   "Pinned tab": "已固定标签",
   "Pin up to four tabs": "最多固定四个标签",
   "Compare open tabs": "比较打开的标签",
-  "Review selected tabs": "核对已选标签",
+  "Review selected pages": "核对已选标签",
   "Back to tab search": "返回标签查找",
   "{count} outside results": "{count} 页不在结果中",
   "Web page comparison": "网页对比",

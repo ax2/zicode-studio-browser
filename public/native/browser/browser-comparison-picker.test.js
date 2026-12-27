@@ -28,7 +28,7 @@ function setup({ peers = [peer("a"), peer("b", "Plan", "https://sample.example/%
   const search = getByRole(view.panel, "searchbox", { name: "Search titles, groups or addresses" });
   const filter = value => fireEvent.input(search, { target: { value } });
   return { ...view, tabs, peers, readSource, prepare, sourcesCurrent, action, search, filter, boxes, shown,
-    read: action("Read selected tabs"), draft: action("Prepare comparison draft"), review: action("Review selected tabs") };
+    read: action("Read selected tabs"), draft: action("Prepare comparison draft"), review: action("Review selected pages") };
 }
 
 afterEach(() => { document.body.replaceChildren(); setLocale("zh-CN"); });
