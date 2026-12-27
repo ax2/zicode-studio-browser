@@ -55,7 +55,7 @@ export function setupComparisonPicker({ choices, inputs, getTabs, limit, read })
     }
     search.hidden = reviewing;
     review.disabled = search.disabled || !selected.length;
-    const action = reviewing ? "Back to tab search" : "Review selected tabs";
+    const action = reviewing ? "Back to tab search" : "Review selected pages";
     if (review.dataset.i18nText !== action) setCaptureLabel(review, action);
     const outside = selected.filter(item => !shown.has(item)).length;
     let message = `${t("Selected tabs")} ${selected.length} / ${limit}`;
