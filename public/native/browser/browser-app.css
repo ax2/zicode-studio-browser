@@ -7,6 +7,7 @@
 @import url("./browser-note-clip.css");
 @import url("./browser-history.css");
 @import url("./browser-bookmarks.css");
+@import url("./browser-website-shortcuts.css");
 /* Keep the native page wide enough for WebView2 file selection (400 × 300 minimum). */
 body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-inline: var(--space-0-5); padding-bottom: var(--space-0-5); }
 .browser-file-picker-space { display: none; }
@@ -143,8 +144,6 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-options > summary::-webkit-details-marker { display: none; }
 .browser-options > summary svg { width: var(--space-4); height: var(--space-4); }
 .browser-options-panel { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-1)); z-index: 20; display: grid; gap: var(--space-2); width: min(21rem, calc(100vw - var(--space-8))); padding: var(--space-3); max-height: 70vh; overflow: auto; background: var(--bg-solid); box-shadow: var(--shadow-lg); }
-.browser-options-panel [role="group"]:has(.browser-site-shortcut) { display: grid; gap: var(--space-1); max-height: 32vh; overflow: auto; }
-.browser-site-shortcut { display: block; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
 .browser-user-agent-fields, .browser-proxy-fields { display: grid; gap: var(--space-1); }
 .browser-user-agent input, .browser-proxy input { min-width: 0; width: 100%; }
 .browser-recent-windows:not([hidden]) { display: grid; gap: var(--space-0-5); }
@@ -206,11 +205,9 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 
 .browser-new-tab-shortcuts { box-sizing: border-box; height: 100%; overflow: auto; padding: var(--space-6) var(--space-3); text-align: start; }
 .browser-new-tab-shortcuts > div { max-width: 46rem; margin-inline: auto; }
-.browser-new-tab-shortcuts h2 { margin: 0 0 var(--space-3); font-size: var(--font-size-lg); }
+.browser-new-tab-shortcuts h2 { margin: 0; font-size: var(--font-size-lg); }
 .browser-new-tab-shortcut-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-2); }
-.browser-new-tab-shortcut-grid .ui-button { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; min-height: 3.5rem; padding: var(--space-2) var(--space-3); text-align: start; }
-.browser-new-tab-shortcut-grid :is(strong, span) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-new-tab-shortcut-grid span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-new-tab-shortcut-grid .ui-button { min-height: 3.5rem; padding: var(--space-2) var(--space-3); }
 .browser-new-tab-shortcuts .ui-button--ghost { margin-block-start: var(--space-2); }
 
 .browser-fullscreen-exit[hidden] { display: none; }
