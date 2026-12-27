@@ -1,14 +1,23 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl } from "./browser-control-labels.js";
 
 // Serial native operations and an epoch prevent late results from a previous
 // query, navigation or tab from changing the visible search state.
 export function createBrowserFind({ control, getTab, available, address, isPdf = () => false, restoreFocus = async () => {}, report = () => {} }) {
   let tab = null, epoch = 0, timer, poll, tail = Promise.resolve();
   let matches = null, findError = null, composing = false, returnToAddress = false;
-  const element = document.createElement("form"); element.className = "browser-find"; element.hidden = true; element.setAttribute("role", "search"); element.setAttribute("aria-label", t("Find in page"));
-  const input = document.createElement("input"); input.className = "ui-input ui-input--sm"; input.type = "search"; input.maxLength = 256; input.placeholder = t("Find in page"); input.setAttribute("aria-label", t("Find in page"));
+  const element = document.createElement("form"); element.className = "browser-find"; element.hidden = true; element.setAttribute("role", "search");
+  labelControl(element, "Find in page", "aria-label");
+  const input = document.createElement("input"); input.className = "ui-input ui-input--sm"; input.type = "search"; input.maxLength = 256;
+  labelControl(input, "Find in page", "placeholder", "aria-label");
   const counter = document.createElement("span"); counter.className = "browser-find-count"; counter.setAttribute("role", "status"); counter.setAttribute("aria-live", "polite");
-  const make = (text, name, action) => { const button = document.createElement("button"); button.type = "button"; button.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost"; button.textContent = text; button.title = t(name); button.setAttribute("aria-label", t(name)); button.addEventListener("click", action); return button; };
+  const make = (text, name, action) => {
+    const button = document.createElement("button"); button.type = "button";
+    button.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost"; button.textContent = text;
+    labelControl(button, name, "title", "aria-label");
+    button.addEventListener("click", action);
+    return button;
+  };
   const matchCase = make("Aa", "Match case", () => { matchCase.setAttribute("aria-pressed", String(matchCase.getAttribute("aria-pressed") !== "true")); search(); }); matchCase.setAttribute("aria-pressed", "false");
   const previous = make("↑", "Previous match", () => step(true)); const next = make("↓", "Next match", () => step(false));
   const exit = make("×", "Close page search", () => { void dismiss(); });

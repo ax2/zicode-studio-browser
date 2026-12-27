@@ -1,6 +1,7 @@
 export default {
   "Session exchange worker stopped": "会话交换任务已停止",
   "The browser window changed. Review the session file again.": "浏览器窗口已发生变化，请重新预览会话文件。",
+  "Tabs changed in another window. Changes not saved.": "另一窗口已更新标签页，本次更改未保存。",
   "The browser window changed. Reload this window before exchanging tabs.": "其他窗口已修改标签，请重新载入当前窗口后再导入导出。",
   "Invalid session destination": "会话文件保存位置无效",
   "Cannot save session file": "无法保存会话文件",
