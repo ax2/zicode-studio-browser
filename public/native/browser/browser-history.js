@@ -97,7 +97,8 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
     if (change.kind === "removeSelected") {
       selection = null;
       showResults();
-      message.textContent = t("Removed {count} selected visits.").replace("{count}", String(change.ids.length));
+      message.textContent = change.ids.length === 1 ? t("Removed 1 selected visit.")
+        : t("Removed {count} selected visits.").replace("{count}", String(change.ids.length));
     } else message.textContent = t(cleared ? "Browsing history cleared" : "History visit removed");
     // The host returns the updated unfiltered page with the write receipt.
     if (!query.query && !query.filters) {
@@ -177,6 +178,8 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
   toolbar.append(site, button("Refresh history", () => load(submittedQuery)), choose, clear);
   function visitDetails(visit, title = el("span", "browser-history-choice-title", visit.title || visit.url), controls = []) {
     const details = el("span", "browser-history-details");
+    // The page title can be the only distinction between visits to the same URL.
+    title.setAttribute("translate", "no");
     const url = el("span", "browser-history-meta", readableAddress(visit.url));
     url.id = `browser-history-url-${visit.id}`;
     url.title = visit.url;
