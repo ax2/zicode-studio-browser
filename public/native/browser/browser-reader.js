@@ -28,7 +28,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const larger = button("Larger reading text", "A+", () => resize(1));
   const close = button("Close", t("Close"), closeReader);
   const back = button("Back to reading position", "←", returnToReadingPosition);
-  const positions = [];
+  let positions = [];
   back.hidden = true;
   function paintSize() {
     dialog.dataset.readerSize = String(size);
@@ -142,15 +142,31 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   message.setAttribute("role", "status");
   message.hidden = true;
   let openingLink = false;
-  function snapshot(link) {
+  function linkPosition(index) {
+    const control = linkControls[index];
+    const offset = control.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    return { index, href: control.title, text: control.textContent, scrollTop: scroll.scrollTop, offset };
+  }
+  function sameLink(saved) {
+    const control = linkControls[saved.index];
+    return control && control.title === saved.href && control.textContent === saved.text;
+  }
+  function snapshot(index) {
     rememberBeforeClose();
-    return { scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(), link };
+    // A new reader will render fresh controls. Keep only data for the current document.
+    return {
+      scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(),
+      source: page.url, link: linkPosition(index), trail: positions.slice(),
+    };
   }
   function returnToReadingPosition() {
     const previous = positions.pop();
-    if (!previous) return;
+    if (previous) restoreLink(previous);
+  }
+  function restoreLink(previous) {
     back.hidden = !positions.length;
-    const { control, offset } = previous;
+    const { index, offset } = previous;
+    const control = linkControls[index];
     const { top, height } = control.getBoundingClientRect();
     const available = scroll.clientHeight;
     if (available && height && Number.isFinite(offset)) {
@@ -178,8 +194,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     let target;
     try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
     if (target) {
-      const offset = control.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-      positions.push({ scrollTop: scroll.scrollTop, control, offset });
+      positions.push(linkPosition(index));
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
@@ -292,7 +307,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   } else {
     rememberReflowPosition();
   }
+  if (position.source === page.url && position.link && sameLink(position.link)) {
+    if (position.trail?.every(sameLink)) positions = position.trail.slice();
+    restoreLink(position.link);
+  }
   observer?.observe(scroll);
-  linkControls[position.link]?.focus({ preventScroll: true });
   return { close: closeReader };
 }
