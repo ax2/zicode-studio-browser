@@ -1,5 +1,6 @@
 import { t, randomId } from "../studio-browser-sdk.js";
 import { showBrowserComparisonEvidence } from "./browser-comparison-evidence.js";
+import { comparisonTabDetails, createComparisonTabLabels } from "./browser-comparison-tabs.js";
 
 const maxPeers = 2;
 const textLimit = 12000;
@@ -26,10 +27,11 @@ export function comparisonSource(capture) {
 
 export function createBrowserCompare({
   capture, selectionScope, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct,
-  canStart = () => true, sourcesCurrent = () => true,
+  canStart = () => true, sourcesCurrent = () => true, getTabs,
 }) {
   const panel = document.createElement("fieldset"); panel.className = "browser-compare"; panel.hidden = true;
   panel.id = `browser-compare-${randomId()}`;
+  const tabLabels = createComparisonTabLabels(panel, getTabs);
   const legend = document.createElement("legend"); legend.textContent = t("Compare open tabs"); panel.append(legend);
   const button = document.createElement("button"); button.type = "button"; button.className = "ui-button ui-button--secondary";
   button.textContent = t("Compare open tabs");
@@ -48,6 +50,7 @@ export function createBrowserCompare({
     panel.hidden = !expanded;
     button.setAttribute("aria-expanded", String(expanded));
     if (expanded) {
+      tabLabels.refresh();
       (panel.querySelector("input") ?? hint).focus();
     } else {
       if (restoreFocus) button.focus({ preventScroll: true });
@@ -63,7 +66,10 @@ export function createBrowserCompare({
   const inputs = peers.map(source => {
     const label = document.createElement("label");
     const input = document.createElement("input"); input.type = "checkbox";
-    const detail = document.createElement("span"); detail.textContent = source.title ? `${source.title} — ${source.url}` : source.url;
+    const detail = comparisonTabDetails(source, tabLabels.marker(source.tab));
+    input.addEventListener("focus", () => {
+      if (input.matches(":focus-visible")) label.scrollIntoView?.({ block: "nearest" });
+    });
     label.append(input, detail); choices.append(label);
     return { input, source };
   });
@@ -118,6 +124,7 @@ export function createBrowserCompare({
     update();
   }
   function checkSources() {
+    tabLabels.refresh();
     if (!watchedSources || sourcesCurrent(watchedSources)) return true;
     const focused = document.activeElement;
     const restore = preview.contains(focused) || [draft, direct?.button, cancel].includes(focused);
@@ -188,7 +195,8 @@ export function createBrowserCompare({
         sources[index + 1] = comparisonSource(page);
         if (!checkSources()) return;
       }
-      review = showBrowserComparisonEvidence(preview, sources, selectionOnlyTabs, Boolean(direct), refreshReview);
+      review = showBrowserComparisonEvidence(preview, sources, selectionOnlyTabs, Boolean(direct), refreshReview, tabLabels.marker);
+      tabLabels.refresh();
       refreshReview();
       status.textContent = t(direct ? "Review the excerpts before sending." : "Review the sources, then prepare an unsent draft.");
     });
