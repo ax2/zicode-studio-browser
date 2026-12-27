@@ -149,7 +149,7 @@ it("allows a read retry after an error or an obsolete snapshot, without leaking 
 it("does not offer revision recovery for unrelated errors", async () => {
   const h = await open({ error: "Save failed" });
   await h.submit();
-  expect(h.dialog.textContent).toContain("Save failed");
+  expect(h.dialog.textContent).toContain(t("Save failed"));
   expect(h.form.querySelector(".browser-bookmark-recovery")).toBeNull();
   expect(h.save.disabled).toBe(false);
 });
