@@ -27,12 +27,21 @@ dialog {max-width:94vw; max-height:90vh; overflow:auto; border:1px solid var(--b
 dialog::backdrop {background:#13303d47}
 .ui-panel {background:white; border:1px solid var(--border)}
 .browser-viewport {background:#f3f7f8; border-radius:10px}
-.demo-page {display:grid; justify-items:center; align-content:safe center; height:100%; padding:20px; overflow:auto; gap:10px}
+.demo-page {
+  display:grid; grid-template-columns:minmax(0, 1fr); justify-items:center; align-content:safe center;
+  height:100%; padding:var(--space-5) min(4%, var(--space-5)); overflow:auto; gap:calc(var(--space-2) + var(--space-0-5));
+  container-type:inline-size; overflow-wrap:anywhere;
+}
 .demo-page small {font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
 .demo-page h1 {font-size:clamp(22px,4vw,38px); line-height:1.35; margin:0; overflow-wrap:anywhere}
 .demo-page p {color:var(--text-secondary); margin:0 0 14px; overflow-wrap:anywhere; max-width:65ch; text-wrap:balance}
 .demo-page div {display:flex; gap:12px; flex-wrap:wrap; justify-content:center}
 .demo-page button {padding:9px 18px; color:var(--accent); font-weight:600}
+@container (max-width: 16rem) {
+  .demo-page :is(div, button, output) {min-width:0; max-width:100%}
+  .demo-page button {padding-inline:var(--space-1); white-space:normal}
+  .demo-page .demo-sample :is(textarea, pre) {padding-inline:var(--space-1); min-width:0}
+}
 .demo-sample {display:grid; gap:8px; width:min(100%, 36rem); min-width:0; margin-block:4px 12px; text-align:start}
 .demo-sample textarea, .demo-sample-highlights {padding:14px 16px; font:inherit; font-size:16px; line-height:1.65}
 .demo-sample textarea {field-sizing:content; width:100%; resize:none; cursor:text}
