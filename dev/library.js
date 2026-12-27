@@ -10,6 +10,16 @@ export async function native(request) {
   return reply.data;
 }
 
+// Match the SQLite store's JSON comparison: array order matters, object key order does not.
+function sameTabData(left, right) {
+  if (left === right) return true;
+  if (!left || !right || typeof left !== "object" || typeof right !== "object" ||
+      Array.isArray(left) !== Array.isArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length &&
+    keys.every(key => Object.hasOwn(right, key) && sameTabData(left[key], right[key]));
+}
+
 export function memory() {
   const preferences = {};
   let session = { revision: 0, tabs: [], activeTab: null, closedTabs: [] };
@@ -25,6 +35,9 @@ export function memory() {
       if (args.expectedRevision !== session.revision) throw Error("stale_session");
       const live = new Set(args.tabs.map(tab => tab.id));
       if (live.size !== args.tabs.length) throw Error("invalid_tab");
+      if (session.revision > 0 && session.activeTab === args.activeTab && sameTabData(session.tabs, args.tabs)) {
+        return structuredClone(session);
+      }
       const closed = session.closedTabs.filter(({ tab }) => !live.has(tab.id));
       session.tabs.forEach((tab, index) => {
         if (!live.has(tab.id)) closed.push({ tab, index });
