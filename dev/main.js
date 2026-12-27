@@ -9,6 +9,7 @@ import { memory, native as nativeRequest } from "./library.js";
 import { sessionConflictLabel, withSessionRecovery } from "./session-recovery.js";
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 import { createSampleView } from "./sample-find.js";
+import { createSampleViewport } from "./sample-viewport.js";
 
 const persistent = import.meta.env.MODE === "native";
 const byId = id => document.getElementById(id);
@@ -20,7 +21,7 @@ setupWorkspaceLanguage({
     if (hint) hint.textContent = browserHost.startupModeHint;
     const conflict = byId("devbar").querySelector(".demo-session-conflict");
     if (conflict) conflict.textContent = sessionConflictLabel();
-    displayedPage?.localize();
+    viewport.localize();
   },
 });
 let timer;
@@ -29,19 +30,10 @@ function report(text) {
   clearTimeout(timer);
   timer = setTimeout(() => { byId("notice").textContent = ""; }, 4000);
 }
-let displayedPage;
 const panel = document.createElement("article");
 panel.className = "demo-page";
-const onZoom = zoom => { panel.style.zoom = String(zoom); };
-function render(url, range, documentChinese) {
-  // Each navigation gets a fresh range, including a reload of the same URL.
-  // Reattaching this document on resize would also exit element fullscreen.
-  if (range && range === displayedPage?.range && panel.isConnected) return displayedPage.view;
-  if (!url) {
-    displayedPage = undefined;
-    panel.remove();
-    return;
-  }
+const viewport = createSampleViewport(panel, drawPage);
+function drawPage(url, range, documentChinese) {
   const host = document.querySelector(".browser-viewport");
   const blank = url === "about:blank";
   const label = document.createElement("small");
@@ -69,10 +61,9 @@ function render(url, range, documentChinese) {
   panel.replaceChildren(label, heading, detail, links);
   host.append(panel);
   const view = text ? createSampleView(detail.querySelector("textarea")) : undefined;
-  displayedPage = { range, view, localize };
-  return view;
+  return { view, localize };
 }
-const browserHost = createHost(persistent ? native : memory(), render, report, { onZoom });
+const browserHost = createHost(persistent ? native : memory(), viewport.render, report, { onZoom: viewport.onZoom });
 const app = setupBrowserApp({ ...browserHost, ...offlineDrafts() });
 app.renderContent(byId("app"));
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());
