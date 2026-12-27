@@ -16,6 +16,12 @@ body {margin:0; height:100dvh; display:flex; flex-direction:column}
 #devbar {display:flex; align-items:center; padding:10px 16px; color:#c9dedf; gap:18px; background:#143038; font-size:13px; flex-wrap:wrap}
 #devbar strong, #lang {color:white}
 #lang {margin-left:auto}
+#devbar .demo-session-conflict {background:var(--bg-glass-active); color:var(--accent); font-weight:600}
+#devbar .demo-session-conflict:hover {background:var(--bg-solid)}
+.demo-session-review {width:min(92vw, var(--chat-content-max-width)); max-inline-size:calc(var(--space-12) * 10); overflow-wrap:anywhere}
+.demo-session-review h2 {margin:0; font-size:var(--font-size-lg)}
+.demo-session-review p {margin:var(--space-3) 0 var(--space-5); color:var(--text-secondary)}
+.demo-session-review .ui-toolbar {display:flex; gap:var(--space-2); justify-content:flex-end; flex-wrap:wrap}
 #app {flex:1; display:flex; min-height:0; padding:6px}
 button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:#fff; border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
 button,summary {cursor:pointer}
