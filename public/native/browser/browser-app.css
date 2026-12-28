@@ -30,7 +30,11 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 }
 .browser-page-area { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .browser-page-body { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.browser-page-body:has(> .browser-tab-strip--vertical) { container: browser-page / size; }
+.browser-page-body:has(> .browser-tab-strip--vertical) {
+  container: browser-page / size;
+  /* Wrapped navigation errors must not collapse the entire tab list. */
+  min-height: var(--control-height-md);
+}
 .browser-tab-strip--vertical {
   /* Keep Close stationary when Unmute disappears under the pointer. */
   --tab-action-space: calc(var(--control-height-xs) + var(--space-0-5));

@@ -34,8 +34,22 @@ function mount({ vertical = true, muted = false, pinned = false } = {}) {
   if (!pinned) row.append(close);
   strip.append(row);
   document.body.append(strip);
-  return { title, icon, close, unmute, row };
+  return { title, icon, close, unmute, row, strip };
 }
+
+it("reserves a control row when a wrapped save error squeezes a vertical tab list", () => {
+  const layout = document.createElement("style");
+  // jsdom doesn't resolve the linked stylesheets from the app's CSS imports.
+  layout.textContent = readFileSync(join(import.meta.dirname, "browser-app.css"), "utf8").replace(/^@import.*$/gm, "");
+  const body = document.createElement("div");
+  body.className = "browser-page-body";
+  document.body.append(layout, body);
+  const { strip } = mount();
+  body.append(strip);
+  expect(getComputedStyle(body).minHeight).toBe("var(--control-height-md)");
+  strip.remove();
+  expect(getComputedStyle(body).minHeight).toBe("0");
+});
 
 it("reserves a separate place for close even before focusing a vertical tab", () => {
   const { title, close } = mount();
