@@ -227,8 +227,12 @@ it("reviews only selected tab sources and hands off their bounded, distinctly ma
   expect(handoff).not.toHaveBeenCalled();
   const details = host.querySelectorAll(".browser-compare-preview > details");
   expect(details).toHaveLength(2);
-  expect(details[0].querySelector("summary").textContent).toBe("[1] Manual · Partial capture");
-  expect(details[1].querySelector("summary").textContent).toBe("[2] 第二页 · Partial capture");
+  expect(details[0].querySelector("summary").textContent).toBe("[1] Manual · Tab 1 · Partial capture");
+  expect(details[1].querySelector("summary").textContent).toBe("[2] 第二页 · Tab 2 · Partial capture");
+  setLocale("zh-CN");
+  expect(comparison.getByRole("checkbox", { name: /第二页 · 标签页 2/ }).checked).toBe(true);
+  expect(details[0].querySelector("summary").textContent).toContain("[1] Manual · 标签页 1");
+  setLocale("en");
   expect(details[0].textContent).toContain("Page content was shortened");
   expect(details[0].textContent).not.toContain("Selected text was shortened");
   expect(details[1].textContent).toContain("Selected text was shortened");

@@ -27,6 +27,7 @@
   padding: var(--space-4) clamp(var(--space-3), 4vw, var(--space-8));
   font-size: var(--reader-font-size, 1rem);
   line-height: 1.75;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .browser-reader-dialog[data-reader-size="0"] { --reader-font-size: 0.875rem; }
@@ -50,6 +51,7 @@
   color: color-mix(in srgb, var(--accent) 82%, var(--text-primary));
   font: inherit;
   text-align: inherit;
+  white-space: inherit;
   text-decoration: underline;
   overflow-wrap: anywhere;
   cursor: pointer;

@@ -15,7 +15,8 @@ import { setupBrowserTabMenu } from "./browser-tab-menu.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
 import { showBrowserTabSearch } from "./browser-tab-search.js";
-import { createBrowserTabStrip, labelBrowserTab } from "./browser-tab-strip.js";
+import { createBrowserTabStrip } from "./browser-tab-strip.js";
+import { createBrowserTabLabeler } from "./browser-tab-identity.js";
 import { labelControl, refreshShortcutTitles } from "./browser-control-labels.js";
 import { createBrowserOverlayPreview, browserLauncherOverlayOpen, browserOverlayOpen } from "./browser-overlay-preview.js";
 import { createBrowserPopups, insertBrowserLinkedTab } from "./browser-popups.js";
@@ -24,7 +25,7 @@ import { createHiddenBrowserView, isBrowserViewportMismatch, withBrowserViewport
 import { browserTabNumber, setupBrowserShortcuts } from "./browser-shortcuts.js";
 import { createBrowserFind } from "./browser-find.js";
 import { createBrowserPageControls, applyBrowserPageSetting, nextPageZoom, persistBrowserPageSetting } from "./browser-page-controls.js";
-import { browserPinLimit, groupBrowserTabs, moveBrowserTab, setBrowserTabGroup, setupBrowserTabOrdering, toggleBrowserTabPin } from "./browser-tab-order.js";
+import { browserPinLimit, groupBrowserTabs, insertReopenedTab, moveBrowserTab, setBrowserTabGroup, setupBrowserTabOrdering, toggleBrowserTabPin } from "./browser-tab-order.js";
 import { showBrowserTabGroup } from "./browser-tab-group-dialog.js";
 import { showBrowserProfiles } from "./browser-profiles.js";
 import { showBrowserProfileBackup } from "./browser-profile-backup.js";
@@ -622,11 +623,7 @@ export function setupBrowserApp(options = {}) {
     if (!entry) return;
     const tab = { ...entry.tab };
     if (tab.pinned && tabs.filter(item => item.pinned).length >= browserPinLimit) tab.pinned = false;
-    await activation.add(tab, { current, insert: (items, candidate) => {
-      const restored = [...items];
-      restored.splice(Math.min(entry.index, items.length), 0, candidate);
-      return groupBrowserTabs(restored);
-    } });
+    await activation.add(tab, { current, insert: (items, candidate) => insertReopenedTab(items, candidate, entry.index) });
   }
   async function tabShortcut(action, source) {
     // Queued events must not close or move a tab selected after the key press.
@@ -757,6 +754,7 @@ export function setupBrowserApp(options = {}) {
     paintReloadControl();
     const focusedTab = tabStripControls.focusedControl();
     if (!ordering.dragging) {
+    const labelBrowserTab = createBrowserTabLabeler(tabs);
     tabsHost.replaceChildren();
     for (const tab of tabs) {
       const item = document.createElement("div"); item.className = "browser-tab";
@@ -792,7 +790,7 @@ export function setupBrowserApp(options = {}) {
         item.append(unmute);
       }
       if (!tab.pinned) item.append(exit);
-      labelBrowserTab(item, tab);
+      labelBrowserTab(item);
       tabsHost.append(item);
     }
     }
@@ -1043,6 +1041,7 @@ export function setupBrowserApp(options = {}) {
       tabStripControls.refreshLanguage(tabs, ordering);
       find.refreshMatchControls();
       paintStatus();
+      checkComparison();
       if (siteSettingsPanel?.current()) siteSettingsPanel.panel.setBlockedPermissions(blockedPermissions.get(active));
       refreshDeveloperTools?.();
     });
@@ -1889,6 +1888,7 @@ export function setupBrowserApp(options = {}) {
     const reread = source => readSource(requestFor(source));
     const comparison = (onPrepareDraft || modelActions) && {
       peers,
+      getTabs: () => tabs,
       readSource,
       sourcesCurrent,
       prepare: onPrepareDraft && ((sources, isPreparing) => prepareBrowserComparisonDraft({

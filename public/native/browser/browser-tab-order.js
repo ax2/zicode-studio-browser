@@ -17,6 +17,15 @@ export function groupBrowserTabs(tabs) {
   return [...tabs.filter(tab => tab.pinned), ...blocks.flat()];
 }
 
+export function insertReopenedTab(tabs, tab, index) {
+  // The closed entry keeps its old name for search. Its live group may have been renamed.
+  const groupId = tab.group?.id;
+  const current = groupId && tabs.find(item => item.group?.id === groupId)?.group;
+  const restored = [...tabs];
+  restored.splice(Math.min(index, tabs.length), 0, current ? { ...tab, group: current } : tab);
+  return groupBrowserTabs(restored);
+}
+
 export function setBrowserTabGroup(tabs, id, group) {
   const tab = tabs.find(item => item.id === id);
   if (!tab || tab.pinned || tab.popupOpener) return tabs;
