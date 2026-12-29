@@ -205,7 +205,11 @@ export function showBrowserBookmarks({ invoke, current, currentSource, bookmarkW
     toolbar.append(addCurrent, button("New bookmark", () => beginEdit(newBookmark())),
       button("New folder", () => beginEdit({ kind: "folder", id: null, title: "", parentId: filter === "*" ? null : filter || null })));
     if (!editing) {
-      if (bookmarkWindow) toolbar.append(button("Bookmark window tabs", () => bookmarkWindow({ owner: dialog, library, save, run })));
+      if (bookmarkWindow) toolbar.append(button("Bookmark window tabs", () => bookmarkWindow({
+        owner: dialog, library, save, run,
+        readLibrary: () => request({ kind: "list" }),
+        acceptLibrary(latest) { library = latest; render(); },
+      })));
       const move = el("button", "ui-button ui-button--secondary", t("Move bookmarks"));
       move.type = "button";
       move.disabled = !library.bookmarks.length || !library.folders.length;
