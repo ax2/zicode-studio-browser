@@ -20,6 +20,44 @@ function mockDialog() {
   } });
 }
 
+it.each([false, true])("reveals the focused match on resize without selecting or stealing focus (closed: %s)", closed => {
+  mockDialog();
+  const observe = vi.fn(), disconnect = vi.fn(), onSelect = vi.fn();
+  let resize;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback) { resize = callback; }
+    observe = observe;
+    disconnect = disconnect;
+  });
+  try {
+    const dialog = showBrowserTabSearch({
+      closed, onSelect, onClose: vi.fn(), getActive: () => "a", getIcon: () => undefined,
+      getTabs: () => ["a", "b"].map(id => ({ id, title: "Docs", url: `https://docs.example/${id}` })),
+    });
+    const input = getByRole(dialog, "searchbox");
+    const results = dialog.querySelector(".browser-tab-search-results");
+    expect(observe).toHaveBeenCalledWith(results);
+    const [first, last] = results.children;
+    first.scrollIntoView = vi.fn();
+    last.scrollIntoView = vi.fn();
+    last.focus();
+    resize();
+    expect(last.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest", inline: "nearest" });
+    expect(document.activeElement).toBe(last);
+    input.focus();
+    fireEvent.input(input, { target: { value: "missing" } });
+    resize();
+    expect(document.activeElement).toBe(input);
+    expect(first.scrollIntoView).not.toHaveBeenCalled();
+    expect(last.scrollIntoView).toHaveBeenCalledTimes(1);
+    dialog.close();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("filters across title and address and switches by the exact tab identity", async () => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined), onClose = vi.fn();
@@ -190,6 +228,44 @@ it.each([false, true])("cancels a filtered search with one Escape outside compos
   expect(dialog.isConnected).toBe(false);
   expect(onClose).toHaveBeenCalledExactlyOnceWith(undefined);
   expect(onSelect).not.toHaveBeenCalled();
+});
+
+it.each(["escape", "cancel", "button", "select"])("releases the lookup before a delayed close event after %s", async action => {
+  mockDialog();
+  const onClose = vi.fn(), onSelect = vi.fn();
+  const open = () => showBrowserTabSearch({
+    getTabs: () => [{ id: "guide", title: "Guide", url: "https://docs.example" }],
+    getActive: () => null, getIcon: () => undefined, onSelect, onClose,
+  });
+  const old = open();
+  // Chromium clears open now and dispatches close in a later task.
+  Object.defineProperty(old, "close", { value() { this.open = false; } });
+  const input = getByRole(old, "searchbox");
+  fireEvent.input(input, { target: { value: "guide" } });
+  if (action === "escape") fireEvent.keyDown(input, { key: "Escape" });
+  if (action === "button") fireEvent.click(old.querySelector("footer button"));
+  if (action === "cancel") {
+    old.querySelector(".browser-tab-search-result").focus();
+    old.dispatchEvent(new Event("cancel", { cancelable: true }));
+  }
+  if (action === "select") {
+    fireEvent.keyDown(input, { key: "Enter" });
+    await Promise.resolve();
+  }
+  expect(onClose).toHaveBeenCalledExactlyOnceWith(action === "select" ? "guide" : undefined);
+  expect(onSelect).toHaveBeenCalledTimes(action === "select" ? 1 : 0);
+  expect(old.open).toBe(false);
+  expect(old.isConnected).toBe(false);
+
+  const current = open();
+  const next = getByRole(current, "searchbox");
+  fireEvent.input(next, { target: { value: "docs" } });
+  old.dispatchEvent(new Event("close"));
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(document.activeElement).toBe(next);
+  expect(next.value).toBe("docs");
+  current.close();
+  expect(onClose).toHaveBeenCalledTimes(2);
 });
 
 it("removes a closed result without selecting another tab or losing the query", async () => {

@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBookmarkSearch } from "./browser-bookmark-search.js";
+import { labelControl } from "./browser-control-labels.js";
 
 export const newTabShortcutLimit = 12;
 
@@ -23,17 +24,18 @@ export function createWebsiteShortcutList(items, { grid = false, open }) {
   panel.append(header);
 
   const list = element("div", grid ? "browser-new-tab-shortcut-grid" : "browser-shortcut-rows");
+  list.setAttribute("translate", "no");
   const summary = element("span", "browser-shortcut-range");
   summary.setAttribute("role", "status");
   const empty = element("p", "browser-shortcut-empty", t("No matching website shortcuts"));
+  empty.dataset.i18nText = "No matching website shortcuts";
   empty.setAttribute("role", "status");
   let matches = items, start = 0;
 
   function step(delta, label) {
     const button = element("button", "ui-button ui-button--sm ui-button--secondary", delta < 0 ? "←" : "→");
     button.type = "button";
-    button.title = t(label);
-    button.setAttribute("aria-label", button.title);
+    labelControl(button, label, "title", "aria-label");
     button.addEventListener("click", () => {
       const focused = document.activeElement === button;
       show(start + delta);
@@ -102,8 +104,7 @@ export function createWebsiteShortcutList(items, { grid = false, open }) {
     header.append(controls);
     const search = element("input", "ui-input browser-shortcut-search");
     search.type = "search";
-    search.placeholder = t("Search website shortcuts");
-    search.setAttribute("aria-label", search.placeholder);
+    labelControl(search, "Search website shortcuts", "placeholder", "aria-label");
     search.addEventListener("input", () => {
       const term = search.value.trim().toLocaleLowerCase();
       matches = term ? items.filter(item => lookup.matches(item, term)) : items;
