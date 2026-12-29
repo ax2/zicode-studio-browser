@@ -895,6 +895,10 @@ export function setupBrowserApp(options = {}) {
         return;
       }
       if (payload.kind === "contextAction") {
+        if (payload.action === "read") {
+          queuePageRead(payload.tab);
+          return;
+        }
         if (payload.action === "translateSelection") {
           void queueSelectionTranslation(payload.tab);
           return;
@@ -908,7 +912,6 @@ export function setupBrowserApp(options = {}) {
           else if (payload.action === "bookmarks") await openBookmarks(false);
           else if (payload.action === "history") await openHistory();
           else if (payload.action === "downloads") await openDownloads();
-          else if (payload.action === "read") await readPage();
           else if (payload.action === "reader") await openReader(source);
         });
         return;
@@ -1380,7 +1383,9 @@ export function setupBrowserApp(options = {}) {
     tabLayoutInput = layout.input;
     startupNotice = createPreferenceNotice({ controls: [startup], report, clearError: clearPreferenceError });
     options.querySelector(".browser-menu-settings").append(startupNotice.element, layout.label, layout.error);
-    read = makeButton("", readPage); read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
+    read = makeButton("");
+    read.addEventListener("click", () => queuePageRead(active));
+    read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
     read.title = t("Read page"); read.setAttribute("aria-label", read.title);
     read.setAttribute("data-i18n-title", "Read page");
     read.setAttribute("data-i18n-aria-label", "Read page");
@@ -1821,30 +1826,34 @@ export function setupBrowserApp(options = {}) {
     return capture?.tab === id && capture.page?.url === url && Boolean(capture.documentRevision) &&
       (!documentRevisions.has(id) || documentRevisions.get(id) === capture.documentRevision);
   }
-  async function readPage() {
+  function queuePageRead(source) {
+    if (source !== active || blocked()) return;
+    const ownsPage = libraryOwner(), dismissal = captureDismissals, scope = questionScope();
+    const current = () => dismissal === captureDismissals && ownsPage() && questionScope() === scope;
+    void act(() => current() && readPage(current));
+  }
+  async function readPage(current) {
     const tab = selected();
     if (tab?.localPdf || blocked() || assistant.querySelector('[aria-busy="true"]')) return;
     if (!tab || !pageAvailable(tab.id) || !/^https?:/.test(tab.url) || navigationStates.has(tab.id)) {
       throw new Error(t("Wait for the current page to finish loading"));
     }
     const url = tab.url, version = pageVersions.get(tab.id);
-    const dismissal = captureDismissals;
     let owner = questionScope(), capture, canOpenConversation;
     const sameDocument = () => active === tab.id && selected()?.url === url && pageAvailable(tab.id) &&
       !navigationStates.has(tab.id) && pageVersions.get(tab.id) === version && matchesPageCapture(capture, tab.id, url);
     const ensureOpenSource = () => {
       if (blocked() || !sameDocument()) throw new Error(t("Page changed. Read it again."));
-      if (questionScope() !== owner) throw new Error(t("Page or conversation changed. Read the page again."));
     };
     try {
       capture = await invoke("browser_capture_page", { tab: tab.id, expectedUrl: url });
-      if (dismissal !== captureDismissals) return;
+      if (!current()) return;
       ensureOpenSource();
       canOpenConversation = getTarget()?.runtimeMode === "tools" && await canOpenDraftConversation?.();
-      if (dismissal !== captureDismissals) return;
+      if (!current()) return;
       ensureOpenSource();
     } catch (error) {
-      if (dismissal === captureDismissals) throw error;
+      if (current()) throw error;
       return;
     }
     if (assistant.querySelector('[aria-busy="true"]')) return;

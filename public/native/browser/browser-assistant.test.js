@@ -482,6 +482,65 @@ it.each(["success", "failure"])("ignores an in-flight refresh after closing the 
   await waitFor(() => expect(question().value).toBe("Keep my unsent question"));
 });
 
+it.each(["toolbar", "contextAction"])("does not reopen a dismissed assistant for a queued %s read", async entry => {
+  const { host, assistant, emit, readTabs } = await openControlledAssistant({ handoff: vi.fn(), target: browserComparisonSession });
+  const read = getByRole(host, "button", { name: "Read page" });
+  const request = () => entry === "toolbar" ? read.click() :
+    emit({ kind: "contextAction", action: "read", tab: capture.tab });
+  request();
+  within(assistant).getByRole("button", { name: "Close" }).click();
+  await app.finishWindowWrites();
+  expect(readTabs()).toEqual([capture.tab]);
+  expect(assistant.hidden).toBe(true);
+  expect(document.activeElement).toBe(read);
+  request();
+  await app.finishWindowWrites();
+  expect(assistant.hidden).toBe(false);
+  expect(readTabs()).toEqual([capture.tab, capture.tab]);
+});
+
+it.each(["document", "conversation"])("does not capture a replacement %s for a queued read", async change => {
+  const target = { ...browserComparisonSession };
+  const { host, emit, readTabs } = await openControlledAssistant({ handoff: vi.fn(), target });
+  getByRole(host, "button", { name: "Read page" }).click();
+  if (change === "conversation") target.sessionId = "different-session";
+  else emit({ kind: "navigationFinished", tab: capture.tab, success: true, documentRevision: 4 });
+  await app.finishWindowWrites();
+  expect(readTabs()).toEqual([capture.tab]);
+});
+
+it.each(["success", "failure", "conversation check"])("keeps the current draft and focus after leaving during a page refresh (%s)", async outcome => {
+  const pending = Promise.withResolvers();
+  const duringCheck = outcome === "conversation check";
+  const capturePage = vi.fn().mockResolvedValueOnce(capture).mockImplementationOnce(() => duringCheck ? capture : pending.promise)
+    .mockResolvedValue(capture);
+  const canOpenDraftConversation = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(false);
+  if (duringCheck) canOpenDraftConversation.mockReturnValueOnce(pending.promise);
+  const { host, assistant } = await openControlledAssistant({
+    capturePage, handoff: vi.fn(), target: { ...browserComparisonSession, runtimeMode: "tools" }, canOpenDraftConversation,
+  });
+  const input = within(assistant).getByRole("textbox", { name: "Question about this page" });
+  input.value = "Keep this question";
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  const read = getByRole(host, "button", { name: "Read page" });
+  read.click();
+  await waitFor(() => expect(duringCheck ? canOpenDraftConversation : capturePage).toHaveBeenCalledTimes(2));
+  app.deactivate();
+  app.renderContent(host);
+  read.focus();
+  if (outcome === "failure") pending.reject(new Error("Obsolete page failure"));
+  else pending.resolve(duringCheck ? false : capture);
+  await app.finishWindowWrites();
+  expect(host.textContent).not.toContain("Obsolete page failure");
+  expect(input.isConnected).toBe(true);
+  expect(input.value).toBe("Keep this question");
+  expect(document.activeElement).toBe(read);
+  read.click();
+  await app.finishWindowWrites();
+  expect(input.isConnected).toBe(false);
+  expect(within(assistant).getByRole("textbox", { name: "Question about this page" }).value).toBe("Keep this question");
+});
+
 async function openControlledComparison(options) {
   const { host, readTabs, emit } = await openControlledAssistant(options);
   (await waitFor(() => getByRole(host, "button", { name: "Compare open tabs" }))).click();
