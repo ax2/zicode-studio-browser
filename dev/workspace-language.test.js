@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getLocale, setLocale } from "../public/native/studio-browser-sdk.js";
+import { setupWorkspaceLanguage } from "./workspace-language.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 
 vi.mock("../public/native/browser/browser-app.js", () => ({
@@ -16,6 +17,18 @@ afterEach(() => {
   setLocale(previous);
   history.replaceState(null, "", original);
 });
+
+it.each([["/?demo=1", "en"], ["/?lang=zh-CN", "zh-CN"]])(
+  "uses the SDK locale unless the URL overrides it at %s", (path, expected) => {
+    history.replaceState(null, "", path);
+    setupWorkspaceLanguage({
+      link: document.getElementById("lang"), mode: document.getElementById("mode"),
+      defaultLocale: "en", onChange: vi.fn(),
+    });
+    expect(getLocale()).toBe(expected);
+    expect(document.documentElement.lang).toBe(expected);
+  },
+);
 
 it("keeps a live session and its document in place when the workspace language changes", async () => {
   await import("./main.js");
@@ -42,6 +55,8 @@ it("keeps a live session and its document in place when the workspace language c
   expect(history.state).toEqual({ test: true });
   expect(document.documentElement.lang).toBe("en");
   expect(link.textContent).toBe("简体中文");
+  const settings = () => [...document.querySelectorAll("#devbar button")].map(button => button.textContent);
+  expect(settings()).toEqual(["Studio settings"]);
   expect(document.getElementById("mode").textContent).toContain("Memory");
   expect(document.querySelector(".demo-sample textarea")).toBe(field);
   expect(field.getAttribute("aria-label")).toBe("Sample text");
@@ -58,6 +73,7 @@ it("keeps a live session and its document in place when the workspace language c
   expect((await read()).page.selection).toBe("");
   expect(click()).toBe(false);
   expect(location.search).toBe("?demo=1&lang=zh-CN");
+  expect(settings()).toEqual(["Studio 设置"]);
   expect(document.getElementById("mode").textContent).toContain("内存模式");
   expect(document.querySelector(".demo-sample button").textContent).toBe("选取首句");
   document.querySelector(".demo-sample button").click();

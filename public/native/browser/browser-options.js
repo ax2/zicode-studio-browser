@@ -4,6 +4,7 @@ import { labelControl, setShortcutTitle } from "./browser-control-labels.js";
 import { decorateBrowserCommands } from "./browser-menu-icons.js";
 import { createWebsiteShortcutList } from "./browser-website-shortcuts.js";
 import { setupRecentBrowserWindows } from "./browser-recent-windows.js";
+import { setupOptionsLayout } from "./browser-options-layout.js";
 
 export function createBrowserOptions(startup, selectAll, { reopen = () => {}, canReopen = () => false, searchClosedTabs, windows, bookmarks, downloads, history, siteSettings, searchTabs, pageControls, find, fullscreen, searchSettings, pin, reader, openLocalPdf, translateSelection, screenshot, savePdf, print, developerTools, userAgentSettings, proxySettings, profileBackup, sessionTransfer, profileSync, startupBackup, websiteShortcuts, startupModeHint } = {}) {
   const menu = document.createElement("details"); menu.className = "browser-options";
@@ -255,6 +256,7 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
   }
   settings.append(label); menu.append(trigger, panel);
   decorateBrowserCommands(panel);
+  setupOptionsLayout(menu, trigger, panel);
   menu.addEventListener("keydown", event => {
     if (event.key === "Escape" && menu.open && !event.isComposing) { event.preventDefault(); event.stopPropagation(); menu.open = false; trigger.focus(); }
   });
