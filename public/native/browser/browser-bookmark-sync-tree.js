@@ -49,25 +49,25 @@ export function createBookmarkSyncTree(
   group.append(element("legend", selectable ? "Select bookmarks and folders" : "Bookmarks in this transfer"));
   const entries = new Map(), inputs = new Map();
   const decisions = new Map(), exclusions = new Map();
-  const ids = new Set(), folderIds = new Set();
+  const parents = new Map(), folderIds = new Set();
   const changes = new Map(Object.entries(linkChanges ?? {}));
   function add(entry, folder) {
-    if (!hasText(entry?.id) || ids.has(entry.id) || !hasText(entry.title) || (!folder && !hasText(entry.url))) invalid();
+    if (!hasText(entry?.id) || parents.has(entry.id) || !hasText(entry.title) || (!folder && !hasText(entry.url))) invalid();
     if (entry.position != null && (!Number.isInteger(entry.position) || entry.position < 0 || entry.position > 0xffffffff)) invalid();
-    ids.add(entry.id);
     if (folder) folderIds.add(entry.id);
     const parent = folder ? entry.parentId : entry.folderId;
+    parents.set(entry.id, parent);
     if (!entries.has(parent)) entries.set(parent, []);
     entries.get(parent).push(entry);
   }
   for (const folder of folders) add(folder, true);
   for (const bookmark of bookmarks) add(bookmark, false);
   for (const item of selectionExclusions) {
-    if (!ids.has(item?.id) || !hasText(item.reason)) invalid();
+    if (!parents.has(item?.id) || !hasText(item.reason)) invalid();
     exclusions.set(item.id, item.reason);
   }
   for (const [id, change] of changes) {
-    if (!ids.has(id) || !canReview(change, folderIds.has(id))) invalid();
+    if (!parents.has(id) || !canReview(change, folderIds.has(id))) invalid();
   }
   const folderIndex = createBookmarkFolderIndex(folders);
   const selection = () => [...inputs].filter(([, input]) => input.checked && !input.disabled).map(([id]) => id);
@@ -175,7 +175,7 @@ export function createBookmarkSyncTree(
     if (selectable) group.append(element("p", "Parent folders are included with selected entries."));
     group.append(children(null));
     // Duplicates are rejected above, so any unreachable row means a broken parent or cycle.
-    if (rendered !== ids.size) invalid();
+    if (rendered !== parents.size) invalid();
   } else {
     group.append(element("p", "This browser window has no bookmarks."));
   }
@@ -192,5 +192,16 @@ export function createBookmarkSyncTree(
     }
     return result;
   }
-  return { element: group, selection, approval };
+  // The host includes ancestors implicitly. Only explicit checks belong in the request.
+  function countWithParents(selected) {
+    const included = new Set();
+    for (let id of selected) {
+      while (id != null && !included.has(id)) {
+        included.add(id);
+        id = parents.get(id);
+      }
+    }
+    return included.size;
+  }
+  return { element: group, selection, approval, countWithParents };
 }
