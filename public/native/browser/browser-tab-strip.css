@@ -46,6 +46,7 @@
 .browser-tab[data-pinned]:nth-child(2) { inset-inline-start: calc(var(--control-height-md) + var(--space-0-5)); }
 .browser-tab[data-pinned]:nth-child(3) { inset-inline-start: calc((var(--control-height-md) + var(--space-0-5)) * 2); }
 .browser-tab[data-pinned]:nth-child(4) { inset-inline-start: calc((var(--control-height-md) + var(--space-0-5)) * 3); }
+.browser-tabs[data-scroll-pins] .browser-tab[data-pinned] { position: relative; inset-inline-start: auto; }
 #page-header-actions .browser-tab[data-pinned] .browser-tab-title, .browser-tab[data-pinned] .browser-tab-title {
   justify-content: center;
   min-width: 0;

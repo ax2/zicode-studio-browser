@@ -22,13 +22,14 @@ export function labelBrowserTab(row, tab) {
 // explicit arrows replace its scrollbar. Resize does not steal page focus.
 export function createBrowserTabStrip(host, newTab) {
   const element = document.createElement("div"); element.className = "browser-tabs-frame";
+  let fixedWidth = 0;
   const arrow = (direction, label) => {
     const button = document.createElement("button"); button.type = "button";
     button.className = "ui-icon-button ui-icon-button--xs ui-icon-button--ghost browser-tabs-arrow";
     labelControl(button, label, "aria-label", "title");
     button.hidden = true;
     button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="${direction < 0 ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"}"/></svg>`;
-    button.addEventListener("click", () => { host.scrollBy({ left: direction * Math.max(72, host.clientWidth * 0.7), behavior: "auto" }); updateEdges(); });
+    button.addEventListener("click", () => page(direction));
     return button;
   };
   const previous = arrow(-1, "Scroll tabs left"), next = arrow(1, "Scroll tabs right");
@@ -61,11 +62,28 @@ export function createBrowserTabStrip(host, newTab) {
       else if (tab.bottom > bounds.bottom) host.scrollTop += tab.bottom - bounds.bottom;
       return;
     }
-    if (row.hasAttribute("data-pinned")) return;
-    const pinned = [...host.querySelectorAll(".browser-tab[data-pinned]")].at(-1);
-    const left = Math.max(bounds.left, pinned?.getBoundingClientRect().right ?? bounds.left);
+    if (fixedWidth && row.hasAttribute("data-pinned")) return;
+    const left = bounds.left + fixedWidth;
     if (tab.left < left) host.scrollLeft += tab.left - left;
     else if (tab.right > bounds.right) host.scrollLeft += tab.right - bounds.right;
+  }
+  function page(direction) {
+    const bounds = host.getBoundingClientRect();
+    const left = bounds.left + fixedWidth;
+    const rows = [...host.children];
+    if (direction < 0) rows.reverse();
+    // Keep the first clipped tab fully visible, even with room for only one tab.
+    for (const row of rows) {
+      if (fixedWidth && row.hasAttribute("data-pinned")) continue;
+      const tab = row.getBoundingClientRect();
+      const needed = direction > 0 ? tab.right - bounds.right : left - tab.left;
+      if (needed <= 1) continue;
+      const limit = direction > 0 ? tab.left - left : bounds.right - tab.right;
+      const step = Math.max(needed, Math.min(limit, (bounds.right - left) * 0.7));
+      host.scrollBy({ left: direction * step, behavior: "auto" });
+      updateEdges();
+      break;
+    }
   }
   function focusTab(id, selector = title) {
     const row = [...host.children].find(row => row.dataset.browserTabId === id);
@@ -74,7 +92,11 @@ export function createBrowserTabStrip(host, newTab) {
     revealRow(rowOf(button));
     updateEdges();
   }
-  host.addEventListener("focusin", event => updateStops(rowOf(event.target) ?? undefined));
+  host.addEventListener("focusin", event => {
+    const row = rowOf(event.target);
+    updateStops(row ?? undefined);
+    if (event.target.matches(":focus-visible")) revealRow(row);
+  });
   host.addEventListener("focusout", event => updateStops(rowOf(event.relatedTarget) ?? undefined));
   host.addEventListener("keydown", event => {
     if (event.isComposing || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey || !event.target.matches(title)) return;
@@ -99,12 +121,24 @@ export function createBrowserTabStrip(host, newTab) {
     const focused = rowOf(host.ownerDocument.activeElement);
     updateStops(focused ?? undefined);
     if (!element.clientWidth) return;
-    const rows = [...host.children], gap = parseFloat(getComputedStyle(host).columnGap) || 0;
-    const minimum = rows.reduce((sum, row) => sum + (parseFloat(getComputedStyle(row).minWidth) || 0), 0) + Math.max(0, rows.length - 1) * gap;
-    previous.hidden = next.hidden = vertical() || minimum <= element.clientWidth + 1;
+    const gap = parseFloat(getComputedStyle(host).columnGap) || 0;
+    let minimum = 0, pins = 0, widest = 0;
+    for (const row of host.children) {
+      const width = parseFloat(getComputedStyle(row).minWidth) || 0;
+      minimum += width + gap;
+      if (row.hasAttribute("data-pinned")) pins += width + gap;
+      else widest = Math.max(widest, width);
+    }
+    const overflow = !vertical() && minimum - gap > element.clientWidth + 1;
+    previous.hidden = next.hidden = !overflow;
+    // Measure after showing the arrows. Keep the pins and their order, relaxing only stickiness.
+    const scrollPins = overflow && pins > 0 && pins + widest > host.clientWidth;
+    host.toggleAttribute("data-scroll-pins", scrollPins);
+    const previousWidth = fixedWidth;
+    fixedWidth = scrollPins || vertical() ? 0 : pins;
     const active = selectedRow();
     const id = active?.dataset.browserTabId;
-    if (reveal || id !== lastActive) revealRow(focused ?? active);
+    if (reveal || id !== lastActive || previousWidth !== fixedWidth) revealRow(focused ?? active);
     lastActive = id; updateEdges();
   }
   host.addEventListener("scroll", updateEdges, { passive: true });
