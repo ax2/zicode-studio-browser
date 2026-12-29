@@ -15,7 +15,8 @@ import { setupBrowserTabMenu } from "./browser-tab-menu.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
 import { showBrowserTabSearch } from "./browser-tab-search.js";
-import { createBrowserTabStrip, labelBrowserTab } from "./browser-tab-strip.js";
+import { createBrowserTabStrip } from "./browser-tab-strip.js";
+import { createBrowserTabLabeler } from "./browser-tab-identity.js";
 import { labelControl, refreshShortcutTitles } from "./browser-control-labels.js";
 import { createBrowserOverlayPreview, browserLauncherOverlayOpen, browserOverlayOpen } from "./browser-overlay-preview.js";
 import { createBrowserPopups, insertBrowserLinkedTab } from "./browser-popups.js";
@@ -753,6 +754,7 @@ export function setupBrowserApp(options = {}) {
     paintReloadControl();
     const focusedTab = tabStripControls.focusedControl();
     if (!ordering.dragging) {
+    const labelBrowserTab = createBrowserTabLabeler(tabs);
     tabsHost.replaceChildren();
     for (const tab of tabs) {
       const item = document.createElement("div"); item.className = "browser-tab";
@@ -788,7 +790,7 @@ export function setupBrowserApp(options = {}) {
         item.append(unmute);
       }
       if (!tab.pinned) item.append(exit);
-      labelBrowserTab(item, tab);
+      labelBrowserTab(item);
       tabsHost.append(item);
     }
     }
