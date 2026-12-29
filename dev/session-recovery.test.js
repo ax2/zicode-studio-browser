@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getByRole, queryByRole } from "@testing-library/dom";
 import { withSessionRecovery } from "./session-recovery.js";
+import { t } from "../public/native/studio-browser-sdk.js";
 
 const prototype = HTMLDialogElement.prototype;
 const original = ["showModal", "close"].map(name => [name, Object.getOwnPropertyDescriptor(prototype, name)]);
@@ -30,9 +31,13 @@ function setup(zh, error = "stale_session") {
 it.each([true, false])("requires a fresh confirmation to reload after stale tab writes (zh=%s)", async zh => {
   const { bar, reload, request, send } = setup(zh);
   const save = { kind: "save", expectedRevision: 3, tabs: [{ title: "Private draft fixture" }] };
-  const conflict = zh ? /未保存/ : /not saved/i;
-  await expect(send(save)).rejects.toThrow(conflict);
-  await expect(send(save)).rejects.toThrow(conflict);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const error = await send(save).catch(reason => reason);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.cause.message).toBe("stale_session");
+    expect(t(error.message, "zh-CN")).toBe("另一窗口已更新标签页，本次更改未保存。");
+    expect(t(error.message, "en")).toBe("Tabs changed in another window. Changes not saved.");
+  }
   expect(request.mock.calls).toEqual([[save], [save]]);
   expect(queryByRole(document.body, "dialog")).toBeNull();
   const trigger = getByRole(bar, "button");

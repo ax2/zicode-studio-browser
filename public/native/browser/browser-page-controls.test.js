@@ -35,14 +35,16 @@ it("shows the viewer guidance only for a confirmed PDF and retains tab mute", as
   await panel.refresh();
   expect(queryByRole(panel.element, "button", { name: t("Reset page zoom") })).toBeNull();
   expect(panel.element.querySelector(".browser-zoom-row").classList.contains("hidden")).toBe(true);
-  expect(panel.element.querySelector("[data-i18n-text]").textContent).toBe(t("Use the PDF toolbar for zoom."));
+  const pdfHelp = panel.element.querySelector('[data-i18n-text="Use the PDF toolbar for zoom."]');
+  expect(pdfHelp.textContent).toBe(t("Use the PDF toolbar for zoom."));
+  expect(pdfHelp.hidden).toBe(false);
   getByRole(panel.element, "button", { name: t("Mute tab") }).click();
   await waitFor(() => expect(change).toHaveBeenCalledWith("only", { kind: "muted", value: true }));
   await waitFor(() => expect(panel.element.disabled).toBe(false));
   settings = { zoom: 1.25, muted: false };
   await panel.refresh();
   expect(getByRole(panel.element, "button", { name: t("Reset page zoom") }).textContent).toBe("125%");
-  expect(panel.element.querySelector("[data-i18n-text]").hidden).toBe(true);
+  expect(pdfHelp.hidden).toBe(true);
 });
 
 it("rejects stale reads after a tab switch and disables missing tabs", async () => {

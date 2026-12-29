@@ -101,6 +101,24 @@ it("retains selection after a save failure and cancels the exact in-flight reque
   expect(f.el.querySelector("textarea").value).toBe("");
 });
 
+it("uses shared models on tool-only desktops without requesting a chat or sending a page", async () => {
+  const openConversation = vi.fn();
+  const original = { workspaceId: "w", runtimeMode: "tools", sceneId: "programming", sessionId: "tools-a" };
+  let target = original;
+  const gateway = { standaloneModels: true, openModelSettings: vi.fn(), call: vi.fn(async () => ({ ok: true, data: state() })) };
+  const actions = createBrowserModelGateway({ gateway, getTarget: () => target, isCurrent: () => true, openConversation });
+  expect(actions.autoLoad()).toBe(true);
+  await actions.load();
+  await actions.save(null, "revision");
+  actions.openModelSettings();
+  expect(gateway.openModelSettings).toHaveBeenCalledOnce();
+  expect(gateway.call.mock.calls.map(args => args[0])).toEqual(["get_module_models", "save_module_model"]);
+  expect(openConversation).not.toHaveBeenCalled();
+  target = { ...target, sceneId: "finance" };
+  await expect(actions.ask({ requestId: "other" })).rejects.toMatchObject({ code: "browser_model_context_changed" });
+  expect(gateway.call).toHaveBeenCalledTimes(2);
+});
+
 it("initializes Pi only on explicit load and binds all calls to that exact target", async () => {
   setLocale("en");
   const tools = { runtimeMode: "tools", workspaceId: "w", sceneId: "s", instanceId: "tools", sessionId: "tools-session" };
