@@ -536,6 +536,57 @@ it("keeps an unsent question for its document and hides the old preview when the
   expect(handoff).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("retires the current assistant on a replacement without a start event (initial revision: %s)", async known => {
+  let revision = capture.documentRevision;
+  const handoff = vi.fn();
+  const { host, assistant, emit } = await openControlledAssistant({
+    handoff, target: browserComparisonSession,
+    getNativeStatus: snapshot => known ? snapshot : {
+      ...snapshot, tabs: snapshot.tabs.map(tab => ({ ...tab, documentRevision: undefined })),
+    },
+    capturePage: source => ({ ...source, documentRevision: revision }),
+  });
+  const read = getByRole(host, "button", { name: "Read page" });
+  const question = within(assistant).getByRole("textbox", { name: "Question about this page" });
+  question.value = "Draft for the original document";
+  question.dispatchEvent(new Event("input", { bubbles: true }));
+  const finish = documentRevision => emit({ kind: "navigationFinished", tab: capture.tab, success: true, documentRevision });
+  finish(undefined);
+  if (known) finish(revision);
+  expect(question.isConnected).toBe(true);
+  expect(question.value).toBe("Draft for the original document");
+  expect(document.activeElement).toBe(question);
+
+  finish(++revision);
+  expect(assistant.hidden).toBe(true);
+  expect(question.isConnected).toBe(false);
+  expect(document.activeElement).toBe(read);
+  expect(read.getAttribute("aria-expanded")).toBe("false");
+  read.click();
+  const fresh = await within(assistant).findByRole("textbox", { name: "Question about this page" });
+  expect(fresh.value).toBe("");
+  expect(handoff).not.toHaveBeenCalled();
+});
+
+it("does not reopen a superseded assistant when a refresh returns the replacement document", async () => {
+  const pending = Promise.withResolvers();
+  const handoff = vi.fn();
+  let reads = 0;
+  const { host, assistant, emit } = await openControlledAssistant({
+    handoff, target: browserComparisonSession,
+    capturePage: source => ++reads === 2 ? pending.promise : source,
+  });
+  getByRole(host, "button", { name: "Read page" }).click();
+  await waitFor(() => expect(reads).toBe(2));
+  const documentRevision = capture.documentRevision + 1;
+  emit({ kind: "navigationFinished", tab: capture.tab, success: true, documentRevision });
+  pending.resolve({ ...capture, documentRevision });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(assistant.hidden).toBe(true);
+  expect(assistant.childElementCount).toBe(0);
+  expect(handoff).not.toHaveBeenCalled();
+});
+
 it("does not restore a typed question into a different Chat session", async () => {
   const target = { sceneId: "programming", workspaceId: "workspace", sessionId: "original", runtimeMode: "ai" };
   const handoff = vi.fn();
