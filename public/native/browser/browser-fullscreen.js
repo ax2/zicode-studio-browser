@@ -1,7 +1,7 @@
 import { t } from "../studio-browser-sdk.js";
 
-export function createBrowserFullscreen({ control, beforeChange = () => {}, afterChange = () => {}, report = () => {} }) {
-  let fullscreen = false, pending = null, generation = 0, timer;
+export function createBrowserFullscreen({ control, beforeChange = () => {}, afterChange = () => {}, report = () => {}, clearError = () => {} }) {
+  let fullscreen = false, pending = null, generation = 0, timer, failedChange;
   const button = document.createElement("button"); button.type = "button";
   button.className = "ui-button ui-button--secondary browser-fullscreen-toggle"; button.setAttribute("aria-keyshortcuts", "F11");
   const exit = document.createElement("button"); exit.type = "button";
@@ -14,7 +14,12 @@ export function createBrowserFullscreen({ control, beforeChange = () => {}, afte
   }
   function apply(result) {
     if (typeof result?.fullscreen !== "boolean") throw new Error(t("Could not read fullscreen state."));
-    fullscreen = result.fullscreen; paint();
+    fullscreen = result.fullscreen;
+    if (failedChange?.target === fullscreen) {
+      clearError(failedChange.message);
+      failedChange = undefined;
+    }
+    paint();
   }
   async function refresh() {
     if (pending) return;
@@ -28,13 +33,25 @@ export function createBrowserFullscreen({ control, beforeChange = () => {}, afte
     pending = (async () => {
       const before = await control({ kind: "fullscreen" }); apply(before);
       const target = enabled ?? !before.fullscreen;
-      if (target !== before.fullscreen) apply(await control({ kind: "fullscreen", enabled: target }));
+      if (target !== before.fullscreen) {
+        try { apply(await control({ kind: "fullscreen", enabled: target })); }
+        catch (error) {
+          failedChange = { target, message: String(error?.message ?? error) };
+          throw error;
+        }
+      }
       await afterChange();
     })().finally(() => { pending = null; paint(); });
     paint(); return pending;
   }
   button.addEventListener("click", () => void change().catch(report)); exit.addEventListener("click", () => void change(false).catch(report));
   window.addEventListener("resize", () => { clearTimeout(timer); timer = setTimeout(() => void refresh(), 80); });
+  document.addEventListener("fullscreenchange", () => {
+    // Browser-managed exits can happen without resize, even during afterChange.
+    if (!button.isConnected) return;
+    if (pending) void pending.then(refresh, refresh);
+    else void refresh();
+  });
   window.addEventListener("zicode:locale-changed", paint); paint();
   return { element: button, exit, refresh, toggle: () => change(), async leave() { await pending; if (fullscreen) await change(false); } };
 }

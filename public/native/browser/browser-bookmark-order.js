@@ -94,7 +94,7 @@ export function showBookmarkOrder({ library, parent, content, save, el, button, 
         control.type = "button";
         control.dataset.delta = delta;
         control.disabled = !entries[index + delta];
-        control.title = delta < 0 ? t("Move earlier") : t("Move later");
+        control.title = delta < 0 ? t("Move up in bookmark order") : t("Move down in bookmark order");
         control.setAttribute("aria-label", `${control.title}: ${index + 1}. ${entry.title}`);
         control.addEventListener("click", () => move(index, index + delta, delta));
         controls.append(control);

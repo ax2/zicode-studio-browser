@@ -7,6 +7,7 @@
 @import url("./browser-note-clip.css");
 @import url("./browser-history.css");
 @import url("./browser-bookmarks.css");
+@import url("./browser-website-shortcuts.css");
 /* Keep the native page wide enough for WebView2 file selection (400 × 300 minimum). */
 body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-inline: var(--space-0-5); padding-bottom: var(--space-0-5); }
 .browser-file-picker-space { display: none; }
@@ -29,17 +30,38 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 }
 .browser-page-area { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .browser-page-body { display: flex; flex: 1; min-width: 0; min-height: 0; }
-.browser-tab-strip--vertical { flex: 0 0 clamp(6rem, 18%, 13rem); align-items: stretch; min-height: 0; }
+.browser-page-body:has(> .browser-tab-strip--vertical) {
+  container: browser-page / size;
+  /* Wrapped navigation errors must not collapse the entire tab list. */
+  min-height: var(--control-height-md);
+}
+.browser-tab-strip--vertical {
+  /* Keep Close stationary when Unmute disappears under the pointer. */
+  --tab-action-space: calc(var(--control-height-xs) + var(--space-0-5));
+  --tab-strip-min: calc(var(--control-height-md) + var(--space-2) + 2 * var(--tab-action-space));
+  flex: 0 0 max(var(--tab-strip-min), clamp(6rem, 18%, 13rem));
+  align-items: stretch;
+  min-height: 0;
+}
 .browser-tab-strip--vertical, .browser-tab-strip--vertical .browser-tabs-frame, .browser-tab-strip--vertical .browser-tabs { flex-direction: column; }
 .browser-tab-strip--vertical .browser-tabs-frame { align-items: stretch; min-height: 0; }
 .browser-tab-strip--vertical .browser-tabs { overflow: hidden auto; min-height: 0; }
 .browser-tab-strip--vertical .browser-tab { flex: none; min-width: 0; max-width: none; }
 .browser-tab-strip--vertical .browser-tab[data-pinned] { position: relative; inset-inline-start: auto; }
-.browser-tab-strip--vertical .browser-tab[data-pinned] .browser-tab-label { display: inline; }
+.browser-tab-strip--vertical [data-pinned] .browser-tab-label { display: inline; }
 @container (max-width: 560px) {
-  .browser-tab-strip--vertical { flex-basis: calc(var(--control-height-md) + var(--space-2)); }
-  .browser-tab-strip--vertical .browser-tab-title { justify-content: center; padding-inline: 0; }
+  .browser-tab-strip--vertical { flex-basis: var(--tab-strip-min); }
+  .browser-tab-strip--vertical .browser-tab .browser-tab-title { justify-content: flex-start; padding-inline: var(--space-2) 0; }
   .browser-tab-strip--vertical .browser-tab .browser-tab-label { display: none; }
+}
+/* In short panes, put New tab alongside the list to leave room for a full row. */
+@container browser-page (max-height: 6rem) {
+  .browser-tab-strip--vertical {
+    flex-direction: row;
+    flex-basis: max(clamp(6rem, 18%, 13rem), calc(var(--tab-strip-min) + var(--control-height-md) + var(--space-1)));
+    padding-block: 0;
+  }
+  .browser-tab-strip--vertical > button { flex: 0 0 var(--control-height-md); align-self: center; padding-inline: 0; }
 }
 .browser-viewport { flex: 1; min-width: 0; min-height: 0; overflow: hidden; text-align: center; }
 .browser-viewport:not(:empty):not(:has(> *)) {
@@ -142,9 +164,26 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-options > summary { list-style: none; cursor: pointer; }
 .browser-options > summary::-webkit-details-marker { display: none; }
 .browser-options > summary svg { width: var(--space-4); height: var(--space-4); }
-.browser-options-panel { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-1)); z-index: 20; display: grid; gap: var(--space-2); width: min(21rem, calc(100vw - var(--space-8))); padding: var(--space-3); max-height: 70vh; overflow: auto; background: var(--bg-solid); box-shadow: var(--shadow-lg); }
-.browser-options-panel [role="group"]:has(.browser-site-shortcut) { display: grid; gap: var(--space-1); max-height: 32vh; overflow: auto; }
-.browser-site-shortcut { display: block; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.browser-options-panel {
+  --options-width: min(21rem, calc(100vw - var(--space-8)));
+  --options-offset: calc(var(--browser-options-edge, 0px) + var(--space-1));
+  position: fixed;
+  inset-inline-end: clamp(var(--space-2), var(--browser-options-end, 0px), calc(100vw - var(--options-width) - var(--space-2)));
+  top: var(--options-offset);
+  z-index: 20;
+  display: grid;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: var(--options-width);
+  padding: var(--space-3);
+  max-height: min(70vh, calc(100dvh - var(--options-offset) - var(--space-2)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1);
+  background: var(--bg-solid);
+  box-shadow: var(--shadow-lg);
+}
+.browser-options-panel[data-above] { top: auto; bottom: var(--options-offset); }
 .browser-user-agent-fields, .browser-proxy-fields { display: grid; gap: var(--space-1); }
 .browser-user-agent input, .browser-proxy input { min-width: 0; width: 100%; }
 .browser-recent-windows:not([hidden]) { display: grid; gap: var(--space-0-5); }
@@ -163,6 +202,18 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-custom-search-editor p {
   margin: 0;
   color: var(--text-secondary);
+}
+
+.browser-custom-search-editor .ui-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.browser-custom-search-editor .ui-button {
+  height: auto;
+  white-space: normal;
+  scroll-margin-block: var(--space-2);
 }
 
 .browser-custom-search output {
@@ -194,11 +245,9 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 
 .browser-new-tab-shortcuts { box-sizing: border-box; height: 100%; overflow: auto; padding: var(--space-6) var(--space-3); text-align: start; }
 .browser-new-tab-shortcuts > div { max-width: 46rem; margin-inline: auto; }
-.browser-new-tab-shortcuts h2 { margin: 0 0 var(--space-3); font-size: var(--font-size-lg); }
+.browser-new-tab-shortcuts h2 { margin: 0; font-size: var(--font-size-lg); }
 .browser-new-tab-shortcut-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-2); }
-.browser-new-tab-shortcut-grid .ui-button { display: grid; justify-items: start; gap: var(--space-1); min-width: 0; min-height: 3.5rem; padding: var(--space-2) var(--space-3); text-align: start; }
-.browser-new-tab-shortcut-grid :is(strong, span) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.browser-new-tab-shortcut-grid span { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-new-tab-shortcut-grid .ui-button { min-height: 3.5rem; padding: var(--space-2) var(--space-3); }
 .browser-new-tab-shortcuts .ui-button--ghost { margin-block-start: var(--space-2); }
 
 .browser-fullscreen-exit[hidden] { display: none; }
@@ -213,6 +262,19 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-menu-command[data-shortcut]::after { content: attr(data-shortcut); color: var(--text-secondary); font-size: var(--font-size-sm); white-space: nowrap; }
 .browser-developer-tools-context { margin: 0; padding-inline-start: calc(var(--space-4) + var(--space-4)); color: var(--text-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .browser-menu-settings label { padding: var(--space-1) var(--space-2); color: var(--text-secondary); }
+.browser-menu-settings .browser-tab-layout-choice {
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  cursor: pointer;
+}
+.browser-preference-error {
+  padding-inline: var(--space-2);
+  scroll-margin-block: var(--space-2);
+  color: var(--text);
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
 .browser-library-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); border-block-end: 1px solid var(--border); padding-block-end: var(--space-2); margin-block-end: var(--space-3); }
 .browser-library-heading h2 { margin: 0; font-size: var(--font-size-lg); }
 .browser-assistant h2 { margin-block: 0 var(--space-2); font-size: var(--font-size-lg); }

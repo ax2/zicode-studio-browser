@@ -24,6 +24,44 @@ it("keeps the simulated page and its forward history local to each tab", async (
   } finally { network.mockRestore(); }
 });
 
+it("only scales the displayed tab, including settings changed while hidden", async () => {
+  const onZoom = vi.fn();
+  const render = vi.fn();
+  const { invoke } = createHost(memory(), render, vi.fn(), { onZoom });
+  const control = request => invoke("browser_control", { request });
+  for (const [tabId, zoom] of [["a", 1.5], ["b", 1]]) {
+    await control({ kind: "create", tabId, zoom, url: "https://docs.example/" });
+  }
+  await control({ kind: "present", tab: "a" });
+  expect(onZoom).toHaveBeenLastCalledWith(1.5);
+  await control({ kind: "setZoom", tab: "b", zoom: 5 });
+  expect(onZoom).toHaveBeenCalledTimes(1);
+  await control({ kind: "setZoom", tab: "a", zoom: 0.25 });
+  expect(onZoom).toHaveBeenLastCalledWith(0.25);
+  expect(render).toHaveBeenCalledTimes(1);
+  await control({ kind: "hide" });
+  onZoom.mockClear();
+  await control({ kind: "setZoom", tab: "a", zoom: 1.75 });
+  expect(onZoom).not.toHaveBeenCalled();
+  await control({ kind: "present", tab: "b" });
+  await control({ kind: "present", tab: "a" });
+  expect(onZoom.mock.calls).toEqual([[5], [1.75]]);
+});
+
+it("does not leak a previous scale through malformed restored settings or invalid updates", async () => {
+  const onZoom = vi.fn();
+  const { invoke } = createHost(memory(), vi.fn(), vi.fn(), { onZoom });
+  const control = request => invoke("browser_control", { request });
+  for (const zoom of [1.2, 6, "200%", -1, null]) {
+    await control({ kind: "create", tabId: "tab", zoom, url: "about:blank", restore: true });
+    await control({ kind: "present", tab: "tab" });
+  }
+  expect(onZoom.mock.calls).toEqual([[1.2], [1], [1], [1], [1]]);
+  await expect(control({ kind: "setZoom", tab: "tab", zoom: Number.NaN })).rejects.toThrow("Invalid page zoom");
+  expect((await control({ kind: "pageSettings", tab: "tab" })).zoom).toBe(1);
+  expect(onZoom).toHaveBeenCalledTimes(5);
+});
+
 it("keeps sample selections per tab, never copies shell text and forgets the range on reload", async () => {
   const store = memory(), render = vi.fn();
   const { invoke } = createHost(store, render, vi.fn(), { zh: false });

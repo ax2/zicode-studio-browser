@@ -1,5 +1,25 @@
 import { t } from "../studio-browser-sdk.js";
 
+// Match the UTF-8 limits in bookmarks.rs. Keep the original spelling on save.
+const encoder = new TextEncoder();
+
+export function bookmarkNameError(value, isFolder) {
+  if (!value.trim()) return isFolder ? t("Enter a folder name") : t("Enter a bookmark name.");
+  if (encoder.encode(value).length > (isFolder ? 256 : 4096)) {
+    return isFolder ? t("Use a shorter folder name.") : t("Use a shorter bookmark name.");
+  }
+  return "";
+}
+
+export function bookmarkUrlError(value) {
+  if (encoder.encode(value).length > 16384) return t("Use a shorter bookmark URL.");
+  const url = URL.canParse(value) && new URL(value);
+  if (!url || !["http:", "https:"].includes(url.protocol) || !url.hostname || url.username || url.password) {
+    return t("Enter an HTTP or HTTPS address without a username or password.");
+  }
+  return "";
+}
+
 export function bookmarkUrlKey(bookmark) {
   return new URL(bookmark.url).href;
 }

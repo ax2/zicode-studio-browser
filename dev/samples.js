@@ -1,3 +1,6 @@
+import { bindSampleSelection } from "./sample-selection.js";
+import { workspaceChinese } from "./workspace-language.js";
+
 // The rendered page and the isolated host read the same fixed examples, never the shell DOM.
 export function sampleLinks(zh) {
   return [
@@ -25,51 +28,61 @@ export function sampleText(url, zh) {
   }
 }
 
-export function selectableSample(text, range, zh) {
+export function selectableSample(text, range, documentChinese) {
+  let zh = documentChinese;
   const section = document.createElement("section");
   section.className = "demo-sample";
   const field = document.createElement("textarea");
   field.readOnly = true;
   field.rows = 4;
-  field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
+  field.lang = documentChinese ? "zh-CN" : "en";
   field.value = text;
-  field.setSelectionRange(range.start, range.end);
+  field.setSelectionRange(range.start, range.end, range.direction);
+  const countCharacters = bindSampleSelection(field, remember);
   const controls = document.createElement("div");
   const status = document.createElement("output");
   const toggle = document.createElement("button");
   toggle.type = "button";
   function update() {
-    const length = range.end - range.start;
+    const length = countCharacters(range.start, range.end);
     status.textContent = length
       ? (zh ? `已选 ${length} 个字符，读取网页后可查看` : `${length} ${length === 1 ? "character" : "characters"} selected. Choose Read page to review.`)
-      : (zh ? "拖动或按住 Shift 加方向键选择文字" : "Drag or use Shift + arrow keys to select text.");
+      : (zh ? "拖动或按 Shift + ← / → 选择文字" : "Drag or use Shift + ← / → to select text.");
     toggle.textContent = length ? (zh ? "清除选区" : "Clear selection") : (zh ? "选取首句" : "Select first sentence");
   }
   function remember() {
-    if (!section.isConnected || (range.start === field.selectionStart && range.end === field.selectionEnd)) return;
+    if (!section.isConnected || (range.start === field.selectionStart && range.end === field.selectionEnd &&
+      range.direction === field.selectionDirection)) return;
     range.start = field.selectionStart;
     range.end = field.selectionEnd;
+    range.direction = field.selectionDirection;
     update();
   }
   for (const type of ["select", "selectionchange", "keyup", "pointerup"]) field.addEventListener(type, remember);
   toggle.onclick = () => {
     const clear = range.start !== range.end;
     field.focus();
-    field.setSelectionRange(0, clear ? 0 : text.indexOf(zh ? "。" : ".") + 1);
+    field.setSelectionRange(0, clear ? 0 : text.indexOf(documentChinese ? "。" : ".") + 1);
     remember();
   };
-  update();
+  section.setInterfaceLanguage = chinese => {
+    zh = chinese;
+    field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
+    update();
+  };
+  section.setInterfaceLanguage(zh);
   controls.append(status, toggle);
   section.append(field, controls);
   return section;
 }
 
-export function offlineDrafts(zh) {
+export function offlineDrafts(fixedLanguage) {
   // No workspace, Notes access, model gateway or Chat connection in either development mode.
   const target = { sessionId: "offline-preview" };
   return {
     getTarget: () => target,
     onPrepareDraft({ prompt, isCurrent }) {
+      const zh = fixedLanguage ?? workspaceChinese();
       if (!isCurrent()) throw Error(zh ? "网页已变化，请重新读取。" : "Page changed. Read it again.");
       const dialog = document.createElement("dialog");
       dialog.className = "demo-draft";

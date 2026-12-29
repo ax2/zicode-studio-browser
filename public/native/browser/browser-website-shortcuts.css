@@ -1,0 +1,65 @@
+.browser-shortcut-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.browser-shortcut-header, .browser-shortcut-pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.browser-shortcut-header { justify-content: space-between; }
+.browser-shortcut-pager .ui-button { min-inline-size: var(--control-height-sm); }
+.browser-shortcut-range { font-variant-numeric: tabular-nums; margin-inline-end: var(--space-1); }
+.browser-shortcut-range, .browser-shortcut-empty, .browser-shortcut-link span {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.browser-shortcut-empty { margin: 0; padding-block: var(--space-2); }
+.browser-shortcut-list .browser-shortcut-search { inline-size: 100%; min-inline-size: 0; }
+
+.browser-shortcut-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: max-content;
+  gap: var(--space-1);
+  max-block-size: 32vh;
+  overflow: auto;
+  padding: var(--space-1);
+  scroll-padding-block: var(--space-1);
+}
+.browser-shortcut-rows:empty { display: none; }
+
+.browser-shortcut-list .browser-shortcut-link {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  align-content: start;
+  justify-items: start;
+  min-width: 0;
+  height: auto;
+  text-align: start;
+  white-space: normal;
+}
+.browser-shortcut-link strong {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.browser-shortcut-link span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  max-inline-size: 100%;
+}
+.browser-new-tab-shortcuts > div > .ui-button + .ui-button { margin-inline-start: var(--space-2); }
+.browser-new-tab-shortcuts .browser-shortcut-list { gap: var(--space-3); }
+.browser-new-tab-shortcuts .browser-shortcut-header { gap: var(--space-2); }
+.browser-new-tab-shortcuts .browser-shortcut-pager { gap: var(--space-2); }

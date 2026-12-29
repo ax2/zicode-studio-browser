@@ -1,0 +1,27 @@
+{
+  "valid": [
+    "https://search.example/results?group=guide&q={query}",
+    "HTTPS://search.example:8443?key=prefix-{query}-suffix&lang=zh",
+    "https://示例.example/文档?关键字={query}"
+  ],
+  "invalid": [
+    "http://search.example/?q={query}",
+    "https://{query}.example/?q=x",
+    "https://search.example/{query}?q=x",
+    "https://search.example/?{query}=x",
+    "https://search.example/?={query}",
+    "https://search.example/?q=x&z{query}",
+    "https://search.example/?q={query}&r={query}",
+    "https://search.example/?q={query}&r=%7Bx%7d",
+    "https://search.example/?q={query}#",
+    "https://search.example/?q=with space{query}",
+    "https://search.example/?q=\u0000{query}",
+    "https://search.example\\?q={query}",
+    "https://@search.example/?q={query}",
+    "https://sample@search.example/?q={query}",
+    "https:///search.example/?q={query}",
+    "https://search.example:65536/?q={query}",
+    "https://search.example/?q=%7Bquery%7D",
+    ""
+  ]
+}

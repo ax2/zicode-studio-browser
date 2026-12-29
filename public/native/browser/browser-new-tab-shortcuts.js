@@ -1,6 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
-
-const visibleLimit = 12;
+import { createWebsiteShortcutList, newTabShortcutLimit } from "./browser-website-shortcuts.js";
 
 export function createBrowserNewTabShortcuts({ list, open, manage, add, onChange }) {
   const panel = document.createElement("section");
@@ -18,25 +17,10 @@ export function createBrowserNewTabShortcuts({ list, open, manage, add, onChange
       panel.replaceChildren();
       if (!bookmarks.length) { onChange(); return; }
       const inner = document.createElement("div");
-      const heading = document.createElement("h2");
-      heading.textContent = t("Website shortcuts");
-      heading.dataset.i18nText = "Website shortcuts";
-      const grid = document.createElement("div");
-      grid.className = "browser-new-tab-shortcut-grid";
-      for (const bookmark of bookmarks.slice(0, visibleLimit)) {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.className = "ui-button ui-button--secondary";
-        button.title = bookmark.url;
-        const title = document.createElement("strong");
-        title.textContent = bookmark.title;
-        const host = document.createElement("span");
-        host.textContent = new URL(bookmark.url).hostname;
-        button.append(title, host);
-        button.addEventListener("click", () => { if (current()) open(bookmark, source); });
-        grid.append(button);
-      }
-      inner.append(heading, grid);
+      inner.append(createWebsiteShortcutList(bookmarks, {
+        grid: true,
+        open: bookmark => { if (current()) open(bookmark, source); },
+      }));
       if (add) {
         const create = document.createElement("button");
         create.type = "button";
@@ -46,7 +30,7 @@ export function createBrowserNewTabShortcuts({ list, open, manage, add, onChange
         create.addEventListener("click", () => { if (current()) add(source); });
         inner.append(create);
       }
-      if (bookmarks.length > visibleLimit) {
+      if (bookmarks.length > newTabShortcutLimit) {
         const more = document.createElement("button");
         more.type = "button";
         more.className = "ui-button ui-button--ghost";

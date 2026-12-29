@@ -13,11 +13,19 @@
 * {box-sizing:border-box}
 [hidden] {display:none!important}
 body {margin:0; height:100dvh; display:flex; flex-direction:column}
-#devbar {display:flex; align-items:center; padding:10px 16px; color:#c9dedf; gap:18px; background:#143038; font-size:13px; flex-wrap:wrap}
+#devbar {display:flex; align-items:center; padding:var(--space-2) var(--space-4); color:#c9dedf; gap:var(--space-1) var(--space-4); background:#143038; font-size:var(--font-size-sm); flex-wrap:wrap}
+#notice:empty {display:none}
+#notice {overflow-wrap:anywhere}
 #devbar strong, #lang {color:white}
 #lang {margin-left:auto}
+#devbar .demo-session-conflict {background:var(--bg-glass-active); color:var(--accent); font-weight:600}
+#devbar .demo-session-conflict:hover {background:var(--bg-solid)}
+.demo-session-review {width:min(92vw, var(--chat-content-max-width)); max-inline-size:calc(var(--space-12) * 10); overflow-wrap:anywhere}
+.demo-session-review h2 {margin:0; font-size:var(--font-size-lg)}
+.demo-session-review p {margin:var(--space-3) 0 var(--space-5); color:var(--text-secondary)}
+.demo-session-review .ui-toolbar {display:flex; gap:var(--space-2); justify-content:flex-end; flex-wrap:wrap}
 #app {flex:1; display:flex; min-height:0; padding:6px}
-button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:#fff; border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
+button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:var(--bg-solid); border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
 button,summary {cursor:pointer}
 button:hover:enabled,summary:hover {background:var(--bg-hover)}
 button:disabled {cursor:default;opacity:.52}
@@ -25,16 +33,26 @@ button.ui-button--primary {background:var(--accent); color:white}
 button.ui-button--primary:hover:enabled {background:#005a50}
 dialog {max-width:94vw; max-height:90vh; overflow:auto; border:1px solid var(--border); border-radius:14px; padding:20px; box-shadow:var(--shadow-lg); color:inherit}
 dialog::backdrop {background:#13303d47}
-.ui-panel {background:white; border:1px solid var(--border)}
+.ui-panel {background:var(--bg-solid); border:1px solid var(--border)}
 .browser-viewport {background:#f3f7f8; border-radius:10px}
-.demo-page {display:grid; justify-items:center; align-content:safe center; height:100%; padding:20px; overflow:auto; gap:10px}
-.demo-page small {font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
+.demo-page {
+  display:grid; grid-template-columns:minmax(0, 1fr); justify-items:center; align-content:safe center;
+  height:100%; padding:var(--space-5) min(4%, var(--space-5)); overflow:auto; gap:calc(var(--space-2) + var(--space-0-5));
+  container-type:inline-size; overflow-wrap:anywhere;
+}
+.demo-page small {display:var(--sample-label-display, block); font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
 .demo-page h1 {font-size:clamp(22px,4vw,38px); line-height:1.35; margin:0; overflow-wrap:anywhere}
-.demo-page p {color:var(--text-secondary); margin:0 0 14px; overflow-wrap:anywhere; max-width:65ch; text-wrap:balance}
+.demo-page p {color:var(--text-secondary); margin:0 0 var(--sample-text-gap, 14px); overflow-wrap:anywhere; max-width:65ch; text-wrap:balance}
 .demo-page div {display:flex; gap:12px; flex-wrap:wrap; justify-content:center}
-.demo-page button {padding:9px 18px; color:var(--accent); font-weight:600}
+.demo-page button {padding:var(--sample-button-padding, 9px) 18px; color:var(--accent); font-weight:600}
+@container (max-width: 16rem) {
+  .demo-page :is(div, button, output) {min-width:0; max-width:100%}
+  .demo-page button {padding-inline:var(--space-1); white-space:normal}
+  .demo-page .demo-sample :is(textarea, pre) {padding-inline:var(--space-1); min-width:0}
+}
 .demo-sample {display:grid; gap:8px; width:min(100%, 36rem); min-width:0; margin-block:4px 12px; text-align:start}
-.demo-sample textarea {field-sizing:content; width:100%; resize:none; padding:14px 16px; font-size:16px; line-height:1.65; cursor:text}
+.demo-sample textarea, .demo-sample-highlights {padding:14px 16px; font:inherit; font-size:16px; line-height:1.65}
+.demo-sample textarea {field-sizing:content; width:100%; resize:none; cursor:text}
 .demo-sample textarea:focus-visible {outline:2px solid var(--accent); outline-offset:2px}
 .demo-sample textarea::selection {color:var(--text); background:#a4e5d8}
 .demo-sample div {align-items:center; justify-content:space-between; gap:6px; color:var(--text-secondary); font-size:13px}
@@ -48,3 +66,43 @@ dialog::backdrop {background:#13303d47}
 .browser-bookmarks-dialog .ui-toolbar {display:flex; gap:var(--space-2); align-items:center}
 .browser-assistant .ui-toolbar button {white-space:normal}
 .browser-assistant .hidden {display:none}
+
+@media (max-width: 50rem) {
+  #devbar {padding:var(--space-1) var(--space-2)}
+  #devbar strong, #lang {order:-1}
+  #mode, #notice {flex-basis:100%}
+}
+/* Keep the recovery button in the toolbar when the save error wraps below it. */
+@media (max-width: 50rem) and (max-height: 20rem) {
+  #devbar:has(> .demo-session-conflict) {padding-block:0; column-gap:var(--space-2)}
+  #devbar:has(> .demo-session-conflict) strong {display:none}
+  #devbar:has(> .demo-session-conflict) #lang {order:1}
+  #devbar:has(> .demo-session-conflict) #mode {
+    flex:1 1 0; min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+  }
+}
+/* The offline workspace has no WebView2 file picker. */
+.studio-browser .browser-file-picker-space {display:none}
+.browser-navigation {flex-wrap:wrap}
+.browser-address {flex-basis:calc(var(--space-12) * 3)}
+.browser-profile-identity {flex-shrink:0}
+@container (max-width: 600px) {
+  .browser-navigation {grid-template-columns:repeat(3, auto) minmax(0, 1fr) auto auto}
+  .browser-address {grid-column-end:-3}
+  .browser-go {grid-column:-3 / -2}
+  .browser-profile-identity {grid-area:1 / -2 / 2 / -1; max-width:none}
+}
+@container (max-width: 22rem) {
+  .browser-navigation > button:not(.browser-go),
+  .browser-footer > button {padding-inline:var(--space-1)}
+}
+@media (max-height: 26rem) {
+  /* Inherit the compact layout from the size container so a live resize and
+     a remounted page agree on the available scroll range. */
+  .demo-page {
+    padding-block:var(--space-1); gap:var(--space-1);
+    --sample-label-display:none;
+    --sample-text-gap:0;
+    --sample-button-padding:var(--space-1);
+  }
+}

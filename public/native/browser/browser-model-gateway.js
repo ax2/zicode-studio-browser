@@ -2,6 +2,7 @@ import { t } from "../studio-browser-sdk.js";
 
 export function createBrowserModelGateway({ gateway, getTarget, isCurrent, openConversation }) {
   let owner, loaded = false;
+  const shared = gateway.standaloneModels === true;
   const key = value => JSON.stringify([value?.sceneId, value?.workspaceId, value?.instanceId, value?.sessionId]);
   const changed = () => Object.assign(new Error(t("Page or conversation changed. Read the page again.")), {
     code: "browser_model_context_changed",
@@ -9,12 +10,12 @@ export function createBrowserModelGateway({ gateway, getTarget, isCurrent, openC
   async function request(operation, params = {}, initialize = false) {
     if (!isCurrent()) throw changed();
     if (initialize) loaded = false;
-    if (initialize && getTarget()?.runtimeMode === "tools" && openConversation) {
+    if (!shared && initialize && getTarget()?.runtimeMode === "tools" && openConversation) {
       await openConversation({ target: getTarget(), isCurrent });
     }
     const target = getTarget();
     if (!isCurrent()) throw changed();
-    if (!target?.sessionId || target.runtimeMode === "tools") {
+    if (!target || (!shared && (!target.sessionId || target.runtimeMode === "tools"))) {
       if (!initialize) throw changed();
       throw new Error(t("Open Chat to load Pi models, then return to this page."));
     }
@@ -28,7 +29,9 @@ export function createBrowserModelGateway({ gateway, getTarget, isCurrent, openC
     return result.data;
   }
   return {
-    autoLoad: () => getTarget()?.runtimeMode === "ai",
+    shared,
+    openModelSettings: shared ? gateway.openModelSettings : undefined,
+    autoLoad: () => shared || getTarget()?.runtimeMode === "ai",
     load: () => request("get_module_models", {}, true),
     save: (selection, expectedRevision) => request("save_module_model", { module: "browser", selection, expectedRevision }),
     ask: params => request("browser_model_request", params),
