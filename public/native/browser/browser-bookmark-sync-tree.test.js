@@ -42,6 +42,7 @@ it.each(["send", "receive", "restore"])("preserves literal folder and bookmark n
   const check = view.getByRole("checkbox", { name: /Close/ });
   check.click();
   const choice = view.queryByRole("combobox");
+  if (choice) expect(check.parentElement.querySelector("span").textContent).toBe(t("Update this bookmark") + " Close");
   if (choice) fireEvent.change(choice, { target: { value: "incoming" } });
   const expected = review.approval();
   const original = getLocale();

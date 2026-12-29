@@ -103,6 +103,7 @@ export function createBookmarkSyncTree(
         title.append(element("strong", "Update this bookmark"));
       }
       const displayTitle = folderIds.has(entry.id) ? folderIndex.name(entry) : entry.title;
+      if (title.hasChildNodes()) title.append(" ");
       const original = element("bdi");
       original.setAttribute("translate", "no");
       original.textContent = displayTitle;
