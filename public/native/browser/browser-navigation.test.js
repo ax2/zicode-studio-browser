@@ -70,6 +70,9 @@ it("updates mounted browser controls when the language changes without altering 
   const active = "32343a13-7ecf-4ac4-a2d9-82bd58f8171b";
   const peer = "6ca0ed15-aa36-46ea-9d10-0cdbdb45ecc1";
   const tabs = [active, peer].map(id => ({ id, url: "https://example.invalid/", title: id }));
+  tabs[0].title = "Bookmarks";
+  tabs[0].muted = true;
+  tabs[1].group = { id: "group-1", name: "Downloads" };
   let emit;
   const request = vi.fn(async (name, args) => {
     if (name === "browser_get_state") return { startupMode: "browser", session: { revision: 0, activeTab: active, tabs } };
@@ -96,6 +99,12 @@ it("updates mounted browser controls when the language changes without altering 
   address.setSelectionRange(6, 11);
   address.dispatchEvent(new Event("input", { bubbles: true }));
   const selected = container.querySelector('[role="tab"][aria-selected="true"]');
+  const search = navigation.querySelector(".browser-search-engine");
+  const startup = navigation.querySelector(".browser-menu-settings label > select:not(.browser-search-engine)");
+  const template = navigation.querySelector(".browser-custom-search input");
+  template.value = "https://test.example/?q={query}";
+  const find = container.querySelector(".browser-find input");
+  find.value = "Bookmarks";
   request.mockClear();
   function assertLabels() {
     expect(address.placeholder).toBe(t("Search or enter a web address"));
@@ -115,6 +124,26 @@ it("updates mounted browser controls when the language changes without altering 
     expect([address.selectionStart, address.selectionEnd]).toEqual([6,11]);
     expect(document.activeElement).toBe(address);
     expect(container.querySelector('[role="tab"][aria-selected="true"]')).toBe(selected);
+    expect(selected.textContent).toBe("Bookmarks");
+    expect(selected.getAttribute("aria-label")).toBe("Bookmarks");
+    expect(selected.getAttribute("aria-description")).toBe(t("Drag to reorder. When focused, Alt+Shift+Left or Right moves this tab."));
+    expect(container.querySelector(".browser-tab-group-name").textContent).toBe("Downloads");
+    expect(container.querySelector(".browser-tab-close").title).toBe(`${t("Close tab")} (Ctrl+W)`);
+    expect(container.querySelector(".browser-tab-unmute").getAttribute("aria-label")).toBe(`${t("Unmute tab")}: Bookmarks`);
+    expect(container.querySelector('[role="tablist"]').getAttribute("aria-label")).toBe(t("Browser tabs"));
+    expect(container.querySelector(".browser-tabs-arrow").title).toBe(t("Scroll tabs left"));
+    expect(navigation.querySelector(".browser-reopen").title).toBe(`${t("Restore the latest closed tab. The last 50 are kept after restart.")} (Ctrl+Shift+T)`);
+    expect(navigation.querySelector(".browser-zoom-row button").title).toBe(`${t("Zoom out")} (Ctrl+−)`);
+    expect(navigation.querySelector(".browser-user-agent summary").textContent).toBe(t("User-Agent for new tabs"));
+    expect(search.getAttribute("aria-label")).toBe(t("Search engine"));
+    expect(search.querySelector('[value="baidu"]').textContent).toBe(t("Baidu"));
+    expect(search.value).toBe("bing");
+    expect(startup.title).toBe(t("Start Studio in"));
+    expect(startup.value).toBe("browser");
+    expect(template.value).toBe("https://test.example/?q={query}");
+    expect(find.placeholder).toBe(t("Find in page"));
+    expect(find.value).toBe("Bookmarks");
+    expect(container.querySelector(".browser-find button").title).toBe(t("Match case"));
   }
   setLocale("en");
   assertLabels();

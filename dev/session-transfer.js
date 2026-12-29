@@ -53,7 +53,9 @@ export function createSessionTransfer(library, { choose = chooseSessionFile, now
           kind: "save", expectedRevision: session.revision, tabs, activeTab: session.activeTab ?? tabs[0].id,
         });
       } catch (error) {
-        if (error?.message === "stale_session") throw Error(staleSession);
+        // The SQLite workspace wraps the conflict to offer a guarded reload.
+        // Reopening the same file cannot update the window's revision.
+        if (error?.message === "stale_session" || error?.cause?.message === "stale_session") throw Error(staleSession);
         throw Error("Cannot add tabs. Review the session file again.");
       }
     }

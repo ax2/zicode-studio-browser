@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
-import { nextBookmarkPosition } from "./browser-bookmarks-data.js";
+import { setupWindowBookmarkSave } from "./browser-bookmark-window-save.js";
+import { createWindowBookmarkSelection } from "./browser-bookmark-window-selection.js";
 
 // Match the browser's public-web address policy without resolving hosts or fetching pages.
 function ordinaryHost(hostname) {
@@ -41,7 +42,8 @@ function element(tag, className, text) {
   return node;
 }
 
-export async function showWindowBookmarks({ owner, library, save, run, readWindow }) {
+export async function showWindowBookmarks(options) {
+  const { owner, readWindow } = options;
   const items = await readWindow();
   if (!owner.open) return;
   if (!items) throw Error(t("Window tabs changed. Cancel and review them again."));
@@ -51,42 +53,21 @@ export async function showWindowBookmarks({ owner, library, save, run, readWindo
   const name = element("input", "ui-input");
   name.placeholder = t("New folder name");
   name.setAttribute("aria-label", name.placeholder);
-  const list = element("ol", "browser-bookmark-window-list");
-  const choices = items.map(item => {
-    const row = document.createElement("li");
-    const label = document.createElement("label");
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    const details = element("span", "browser-bookmark-details");
-    details.translate = false;
-    details.append(element("strong", "", item.title), element("span", "browser-bookmark-url", item.url));
-    label.append(box, details);
-    row.append(label);
-    list.append(row);
-    return box;
-  });
   const status = element("p", "browser-bookmark-help");
   status.setAttribute("role", "status");
   const actions = element("div", "ui-toolbar");
   const cancel = element("button", "ui-button", t("Cancel"));
   const confirm = element("button", "ui-button ui-button--primary", t("Create folder and save selected tabs"));
-  const all = element("button", "ui-button", t("Select all tabs"));
-  all.type = cancel.type = confirm.type = "button";
-  const selected = () => items.filter((_, index) => choices[index].checked);
-  const refresh = () => {
-    const count = selected().length;
-    const tooLong = bytes(name.value.trim()) > 256;
-    status.textContent = tooLong ? t("Use a shorter folder name.") : `${t("Selected tabs")} · ${count} / ${items.length}`;
-    all.textContent = count === items.length ? t("Clear selection") : t("Select all tabs");
+  cancel.type = confirm.type = "button";
+  const nameTooLong = () => bytes(name.value.trim()) > 256;
+  const selection = createWindowBookmarkSelection(items, element, (count, matches) => {
+    const tooLong = nameTooLong();
+    const summary = `${t("Selected tabs")} · ${count} / ${items.length}`;
+    const result = matches === null ? "" : ` · ${t("Matching tabs")} ${matches}`;
+    status.textContent = tooLong ? t("Use a shorter folder name.") : summary + result;
     confirm.disabled = !name.value.trim() || tooLong || !count;
-  };
-  all.addEventListener("click", () => {
-    const check = !choices.every(box => box.checked);
-    for (const box of choices) box.checked = check;
-    refresh();
   });
-  list.addEventListener("change", refresh);
-  name.addEventListener("input", refresh);
+  name.addEventListener("input", selection.refresh);
   cancel.addEventListener("click", () => dialog.close());
   const close = () => dialog.close();
   owner.addEventListener("close", close, { once: true });
@@ -95,37 +76,14 @@ export async function showWindowBookmarks({ owner, library, save, run, readWindo
     dialog.remove();
   }, { once: true });
   dialog.addEventListener("cancel", event => { if (cancel.disabled) event.preventDefault(); });
-  confirm.addEventListener("click", () => void run(async () => {
-    const picked = selected();
-    const folderName = name.value.trim();
-    if (!picked.length || !folderName || bytes(folderName) > 256 || !dialog.open) return;
-    for (const node of [confirm, cancel, name, all, ...choices]) node.disabled = true;
-    try {
-      const current = await readWindow();
-      if (!owner.open || !dialog.open) return;
-      if (JSON.stringify(current) !== JSON.stringify(items)) {
-        status.textContent = t("Window tabs changed. Cancel and review them again.");
-        return;
-      }
-      const folder = { id: crypto.randomUUID(), title: folderName, parentId: null, position: nextBookmarkPosition(library, null) };
-      const additions = picked.map(({ title, url }, position) => ({
-        id: crypto.randomUUID(), folderId: folder.id, title, url, position,
-      }));
-      await save([...library.folders, folder], [...library.bookmarks, ...additions]);
-      dialog.close();
-    } catch {
-      status.textContent = t("Could not save the folder. Cancel and reload bookmarks.");
-    } finally {
-      cancel.disabled = false;
-    }
-  }));
+  setupWindowBookmarkSave(options, { dialog, items, name, nameTooLong, selection, status, actions, confirm, cancel });
   dialog.append(element("h2", "", title));
   if (items.length) {
     const label = element("label", "", t("New folder name"));
     label.append(name);
-    actions.append(all, cancel, confirm);
-    dialog.append(label, list, status);
-    refresh();
+    actions.append(cancel, confirm);
+    dialog.append(label, selection.tools, selection.list, status);
+    selection.render();
   } else {
     dialog.append(element("p", "", t("No ordinary web tabs to bookmark in this window.")));
     actions.append(cancel);

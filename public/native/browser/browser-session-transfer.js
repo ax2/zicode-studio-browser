@@ -1,5 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
-import { createSessionSelection, sessionGroupLabels } from "./browser-session-selection.js";
+import { createSessionSelection, sessionAddressLabel, sessionGroupLabels } from "./browser-session-selection.js";
 import { groupBrowserTabs } from "./browser-tab-order.js";
 
 export function showSessionTransfer({ state, request, restored, onClose }) {
@@ -75,6 +75,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       }
     }, save),
   );
+  save.classList.add("ui-button--primary");
   const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });
   const choose = btn("Review session file", () =>
     run(async () => {
@@ -94,13 +95,11 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         const li = make("li");
         if (tab.group?.name) {
           const group = make("bdi");
+          group.setAttribute("translate", "no");
           group.textContent = labels.get(tab.group.id);
           li.append(group);
         }
-        const address = make("bdi");
-        address.dir = "ltr";
-        address.textContent = tab.url;
-        li.append(address);
+        li.append(sessionAddressLabel(tab.url));
         urls.append(li);
       }
       const hint = make("p");

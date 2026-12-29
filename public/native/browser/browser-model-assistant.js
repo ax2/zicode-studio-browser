@@ -32,7 +32,7 @@ export function browserModelError(reason) {
   if (code === "module_model_image_invalid") return t("Invalid browser image response");
   if (code === "module_model_translation_incomplete") return t("Translation was cut off. Select a shorter passage and try again.");
   if (code.startsWith("module_model_")) return t("The model request could not be completed. Check the selected model and credentials.");
-  return t("Could not load Pi models. Open Chat or model settings, then retry.");
+  return t("Could not load Pi models. Check model settings and retry.");
 }
 
 export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, verifyPage, verifyComparison, translationSource }) {
@@ -41,10 +41,12 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   const field = document.createElement("label"), title = document.createElement("span"); label(title, "Browser model");
   const select = document.createElement("select"); select.className = "ui-select";
   field.append(title, select);
-  const hint = document.createElement("p"); label(hint, "Follows Pi by default. Choosing a browser model does not change Chat.");
+  const hint = document.createElement("p");
+  label(hint, actions.shared ? "The browser can use the Studio default or its own model." :
+    "Follows Pi by default. Choosing a browser model does not change Chat.");
   const destination = document.createElement("p"), status = document.createElement("p"); status.setAttribute("role", "status");
   const toolbar = document.createElement("div"); toolbar.className = "ui-toolbar";
-  const refresh = button("Load Pi models", () => void load());
+  const refresh = button(actions.shared ? "Refresh shared models" : "Load Pi models", () => void load());
   const ask = button("Send page and ask", () => void send("analysis"));
   const summarize = button("Send page and summarize", () => void send("summary"));
   ask.classList.add("browser-capture-prepare");
@@ -165,7 +167,8 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   function render(value) {
     snapshot = value;
     const inherit = document.createElement("option"); inherit.value = "";
-    inherit.textContent = value.currentPiModel ? `${t("Follow Pi")} — ${name(value.currentPiModel)}` : t("Follow Pi");
+    const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
+    inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
     select.replaceChildren(inherit);
     for (const model of value.models ?? []) {
       const option = document.createElement("option"); option.value = selectionKey(model); option.textContent = name(model); select.append(option);
@@ -374,6 +377,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   }
   question?.addEventListener("input", controls);
   toolbar.append(refresh, ask, summarize, cancel); element.append(field, hint, destination, toolbar);
+  if (actions.openModelSettings) toolbar.append(button("Configure shared models", actions.openModelSettings));
   if (translation) element.append(translation);
   element.append(imageReview.element, status, answerModel, imageReview.resultSource, answerSources, answer);
   if (artifacts) element.append(save, open, saveStatus);
