@@ -24,7 +24,7 @@
     });
     const sections = [];
     let current, lineBlock, buffer = '', size = 0, visited = 0, truncated = false;
-    let cells = 0, rowHasText = false;
+    let cells = 0, rowHasText = false, startsWithCode = false;
     let links = [], linkCount = 0;
     const started = new WeakSet();
     function fragmentFor(block) {
@@ -45,9 +45,11 @@
     function flush() {
       if (!current) return;
       const type = kind(current);
-      const text = type === 'code' ? buffer.replace(/^\n+|\n+$/g, '') : buffer.trim();
+      // A row can start with indented code even though it is rendered as a paragraph.
+      const content = type === 'code' || startsWithCode ? buffer.replace(/^\n+/, '') : buffer.trimStart();
+      const text = type === 'code' ? content.replace(/\n+$/, '') : content.trimEnd();
       if (text.trim() && (!cells || rowHasText)) {
-        const start = buffer.length - (type === 'code' ? buffer.replace(/^\n+/, '') : buffer.trimStart()).length;
+        const start = buffer.length - content.length;
         const end = start + text.length;
         const visibleLinks = links.map(link => ({
           start: Math.max(link.start, start) - start,
@@ -63,6 +65,7 @@
       }
       cells = 0;
       rowHasText = false;
+      startsWithCode = false;
       links = [];
       buffer = '';
     }
@@ -102,11 +105,12 @@
       }
       const remaining = charLimit - size;
       const line = code || lineBreak ? sample : sample.replace(/\s+/g, ' ');
-      const trim = !code && !boundary && (buffer.endsWith('\n') || buffer.endsWith(' '));
+      const trim = !code && !boundary && ((cells && !buffer) || buffer.endsWith('\n') || buffer.endsWith(' '));
       const text = trim ? line.trimStart() : line;
       // Never split a UTF-16 pair at the output boundary.
       const piece = text.slice(0, remaining).replace(/[\uD800-\uDBFF]$/, '');
       size += piece.length;
+      if (cells && !buffer && code && piece) startsWithCode = true;
       if (cells && !cell && /\S/.test(piece)) rowHasText = true;
       const anchor = captureLinks && !boundary && piece && parent.closest('a[href]');
       if (anchor && root.contains(anchor)) {

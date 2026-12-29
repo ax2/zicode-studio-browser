@@ -121,3 +121,25 @@ it("folds markup indentation at inline and cell edges without folding code inden
   </tr>`).blocks;
   expect(row.text).toBe("West pier | 08:30 | Gate C");
 });
+
+it("preserves indentation and link offsets when a row starts with code", () => {
+  const [row] = table(`<tr><td>
+    <pre><code>  start()<br>    <a href="/next">next()</a></code></pre>
+    </td><td>Done</td></tr>`).blocks;
+  expect(row.text).toBe("  start()\n    next() | Done");
+  const [link] = row.links;
+  expect(row.text.slice(link.start, link.end)).toBe("next()");
+});
+
+it("assigns a section target to the first useful row after hidden, menu and empty rows", () => {
+  const page = extract(`<section id="times"><table>
+    <tr hidden><td>Old timetable</td></tr>
+    <tr><td><div role="menu"><a href="/settings">Settings</a></div></td><td></td></tr>
+    <tr><td>West</td><td><a href="#pier">08:30</a></td></tr>
+    <tr id="pier"><td>Gate</td><td>B2</td></tr>
+  </table></section>`);
+  expect(page.blocks.map(row => [row.fragment, row.text])).toEqual([
+    ["times", "West | 08:30"], ["pier", "Gate | B2"],
+  ]);
+  expect(page.blocks[0].links).toEqual([{ start: 7, end: 12, url: href + "#pier" }]);
+});
