@@ -21,6 +21,14 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
 
   const enabledItems = () => [...menu.querySelectorAll("button:not(:disabled)")];
 
+  function focusItem(item) {
+    if (!item) return;
+    item.focus({ preventScroll: true });
+    if (menu.scrollHeight > menu.clientHeight) {
+      item.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }
+
   function open(event, keyboard) {
     const row = event.target.closest?.("[data-browser-tab-id]");
     if (!row || !host.contains(row)) return;
@@ -50,6 +58,7 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
       menu.append(item);
     }
     menu.hidden = false;
+    menu.scrollTop = 0;
     const anchor = row.getBoundingClientRect();
     const bounds = menu.getBoundingClientRect();
     const edge = 4;
@@ -57,7 +66,7 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
     const y = keyboard ? anchor.bottom : event.clientY;
     menu.style.left = `${Math.max(edge, Math.min(x, view.innerWidth - bounds.width - edge))}px`;
     menu.style.top = `${Math.max(edge, Math.min(y, view.innerHeight - bounds.height - edge))}px`;
-    enabledItems()[0]?.focus({ preventScroll: true });
+    focusItem(enabledItems()[0]);
   }
 
   host.addEventListener("contextmenu", event => open(event, false));
@@ -83,7 +92,7 @@ export function setupBrowserTabMenu(host, { available, actionsFor, focusTab }) {
           .find(item => item.textContent.trimStart().toLocaleLowerCase().startsWith(initial));
       }
       if (!target) return;
-      target.focus({ preventScroll: true });
+      focusItem(target);
     }
     event.preventDefault();
     event.stopPropagation();

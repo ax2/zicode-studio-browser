@@ -79,13 +79,24 @@
   position: fixed;
   z-index: 150;
   display: grid;
+  box-sizing: border-box;
+  width: max-content;
   gap: var(--space-0-5);
   max-width: calc(100vw - var(--space-2));
+  max-height: calc(100vh - var(--space-2));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1);
   padding: var(--space-1);
   background: var(--bg-solid);
   box-shadow: var(--shadow-lg);
 }
 
 .browser-tab-menu[hidden] { display: none; }
-.browser-tab-menu > button { justify-content: flex-start; }
+.browser-tab-menu > button {
+  justify-content: flex-start;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .browser-tab-menu > button:not(:disabled) { color: var(--text-primary); }
