@@ -17,10 +17,10 @@ export function createHost(library, render, report, { zh: fixedLanguage, onZoom 
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
   const find = createSampleFind();
   let active, view, emit = () => {}, sequence = 0;
-  function show() {
+  function show(bounds) {
     const page = pages.get(active);
     view = render(page?.url, page?.range, page?.chinese);
-    find.present(active, view);
+    find.present(active, view, page?.zoom, bounds);
   }
   const unsupported = () => {
     report("此操作需要桌面端 · Desktop only");
@@ -134,7 +134,7 @@ export function createHost(library, render, report, { zh: fixedLanguage, onZoom 
         if (!pages.has(tab)) throw Error("Unknown tab");
         active = tab;
         onZoom(pages.get(tab).zoom);
-        show();
+        show(req.bounds);
         return;
       case "hide": active = null; show(); return;
       case "menuLanguage": case "focusChrome": return;
@@ -150,7 +150,10 @@ export function createHost(library, render, report, { zh: fixedLanguage, onZoom 
         pages.get(tab).zoom = req.zoom;
         // Keep the live field and its selection. Changes made while a menu
         // hides the page are applied the next time that tab is presented.
-        if (tab === active) onZoom(req.zoom);
+        if (tab === active) {
+          onZoom(req.zoom);
+          find.present(tab, view, req.zoom);
+        }
         return control({ kind: "pageSettings", tab });
       case "setMuted":
         pages.get(tab).muted = req.muted;

@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { createReaderLink } from "./browser-reader-link.js";
 
 const textElement = (tag, text) => {
   const node = document.createElement(tag);
@@ -6,10 +7,22 @@ const textElement = (tag, text) => {
   return node;
 };
 
+function readerLabel(tag, key) {
+  const node = textElement(tag, t(key));
+  node.setAttribute("translate", "yes");
+  node.dataset.i18nText = key;
+  return node;
+}
+
+function labelControl(node, key) {
+  node.setAttribute("data-i18n-aria-label", key);
+  node.setAttribute("aria-label", t(key));
+}
+
 export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const dialog = document.createElement("dialog");
   dialog.className = "browser-reader-dialog ui-panel";
-  dialog.setAttribute("aria-label", t("Reading mode"));
+  labelControl(dialog, "Reading mode");
   const header = document.createElement("header");
   header.className = "browser-reader-header";
   const controls = document.createElement("div");
@@ -17,8 +30,9 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     const control = textElement("button", text);
     control.type = "button";
     control.className = "ui-button ui-button--secondary ui-button--sm";
+    control.dataset.i18nTitle = label;
     control.title = t(label);
-    control.setAttribute("aria-label", control.title);
+    labelControl(control, label);
     control.addEventListener("click", action);
     return control;
   };
@@ -27,8 +41,9 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const smaller = button("Smaller reading text", "A−", () => resize(-1));
   const larger = button("Larger reading text", "A+", () => resize(1));
   const close = button("Close", t("Close"), closeReader);
+  close.dataset.i18nText = "Close";
   const back = button("Back to reading position", "←", returnToReadingPosition);
-  const positions = [];
+  let positions = [];
   back.hidden = true;
   function paintSize() {
     dialog.dataset.readerSize = String(size);
@@ -126,33 +141,59 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   }
   paintSize();
   controls.append(back, smaller, larger, close);
-  header.append(textElement("span", t("Reading mode")), controls);
+  header.append(readerLabel("span", "Reading mode"), controls);
   const scroll = document.createElement("div");
   scroll.className = "browser-reader-scroll";
   scroll.tabIndex = 0;
   scroll.setAttribute("role", "region");
-  scroll.setAttribute("aria-label", t("Page content"));
+  labelControl(scroll, "Page content");
   const article = document.createElement("article");
+  // The article belongs to the page. Only reader-owned labels opt back in.
+  article.setAttribute("translate", "no");
   const source = textElement("p", page.url);
   source.className = "browser-reader-source";
-  article.append(textElement("h1", page.title || t("Page content")), source);
   const targets = new Map(), linkControls = [];
   const message = textElement("p", "");
   message.className = "browser-reader-link-status";
   message.setAttribute("role", "status");
   message.hidden = true;
   let openingLink = false;
-  function snapshot(link) {
+  function linkPosition(index) {
+    const control = linkControls[index];
+    const offset = control.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    return { index, href: control.title, text: control.textContent, scrollTop: scroll.scrollTop, offset };
+  }
+  function sameLink(saved) {
+    const control = linkControls[saved.index];
+    return control && control.title === saved.href && control.textContent === saved.text;
+  }
+  function snapshot(index) {
     rememberBeforeClose();
-    return { scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(), link };
+    // A new reader will render fresh controls. Keep only data for the current document.
+    return {
+      scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(),
+      source: page.url, link: linkPosition(index), trail: positions.slice(),
+    };
   }
   function returnToReadingPosition() {
     const previous = positions.pop();
-    if (!previous) return;
-    scroll.scrollTop = previous.scrollTop;
-    previous.control.focus({ preventScroll: true });
-    rememberReflowPosition();
+    if (previous) restoreLink(previous);
+  }
+  function restoreLink(previous) {
     back.hidden = !positions.length;
+    const { index, offset } = previous;
+    const control = linkControls[index];
+    const { top, height } = control.getBoundingClientRect();
+    const available = scroll.clientHeight;
+    if (available && height && Number.isFinite(offset)) {
+      // The article may have rewrapped. Keep the source in place, or center it in a shorter viewport.
+      const target = offset >= 0 && offset + height <= available ? offset : Math.max(0, (available - height) / 2);
+      scroll.scrollTop += top - scroll.getBoundingClientRect().top - target;
+    } else {
+      scroll.scrollTop = previous.scrollTop;
+    }
+    control.focus({ preventScroll: true });
+    rememberReflowPosition();
   }
   function localTarget(destination) {
     if (!destination.hash) return;
@@ -169,7 +210,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     let target;
     try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
     if (target) {
-      positions.push({ scrollTop: scroll.scrollTop, control });
+      positions.push(linkPosition(index));
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
@@ -177,13 +218,20 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
       rememberReflowPosition();
       return;
     }
+    let departure;
     openingLink = true;
     control.setAttribute("aria-disabled", "true");
     try {
-      await onOpenLink(destination.href, snapshot(index));
+      departure = snapshot(index);
+      await onOpenLink(destination.href, departure);
     } catch {
-      message.textContent = t("Could not open the article link.");
+      message.dataset.i18nText = "Could not open the article link.";
+      message.textContent = t(message.dataset.i18nText);
       message.hidden = false;
+      // The error shrinks the viewport. Respect focus and scrolling since the request started.
+      if (departure && document.activeElement === control && scroll.scrollTop === departure.scrollTop) {
+        restoreLink(departure.link);
+      }
     } finally {
       openingLink = false;
       control.removeAttribute("aria-disabled");
@@ -200,9 +248,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
       try { destination = new URL(url); } catch { continue; }
       if (!["http:", "https:"].includes(destination.protocol) || destination.username || destination.password) continue;
       node.append(document.createTextNode(text.slice(offset, start)));
-      const control = textElement("button", text.slice(start, end));
-      control.type = "button";
-      control.className = "browser-reader-link";
+      const control = createReaderLink(text.slice(start, end));
       control.title = destination.href;
       const index = linkControls.push(control) - 1;
       control.addEventListener("click", () => void openLink(control, destination, index));
@@ -212,8 +258,13 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     node.append(document.createTextNode(text.slice(offset)));
     return node;
   }
+  const first = page.blocks[0];
+  const titleBlock = first?.kind === "h1" && first.text === page.title && (first.fragment || first.links?.length) ? first : null;
+  if (titleBlock) article.append(renderBlock("h1", titleBlock), source);
+  else article.append(page.title ? textElement("h1", page.title) : readerLabel("h1", "Page content"), source);
   let list;
   for (const block of page.blocks) {
+    if (block === titleBlock) continue;
     const { kind } = block;
     if (kind === "ordered" || kind === "bullet") {
       const tag = kind === "ordered" ? "ol" : "ul";
@@ -225,7 +276,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     const tag = { h1: "h2", h2: "h2", h3: "h3", h4: "h4", h5: "h5", h6: "h6", code: "pre", quote: "blockquote" }[kind] ?? "p";
     article.append(renderBlock(tag, block));
   }
-  if (page.truncated) article.append(textElement("p", t("Page content was shortened")));
+  if (page.truncated) article.append(readerLabel("p", "Page content was shortened"));
   const readingBlocks = Array.from(article.querySelectorAll(":scope > :not(ol, ul), :scope > :is(ol, ul) > li"));
   scroll.append(article);
   dialog.append(header, message, scroll);
@@ -282,7 +333,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   } else {
     rememberReflowPosition();
   }
+  if (position.source === page.url && position.link && sameLink(position.link)) {
+    if (position.trail?.every(sameLink)) positions = position.trail.slice();
+    restoreLink(position.link);
+  }
   observer?.observe(scroll);
-  linkControls[position.link]?.focus({ preventScroll: true });
   return { close: closeReader };
 }

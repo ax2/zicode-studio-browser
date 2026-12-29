@@ -114,9 +114,25 @@
 
 .browser-tab-search-footer > .ui-button { margin-inline-start: auto; flex-shrink: 0; }
 
+@media (max-height: 18rem) {
+  .browser-tab-lookup[open] {
+    max-height: calc(100dvh - var(--space-1));
+    padding-block: var(--space-1);
+    gap: var(--space-1);
+  }
+
+  .browser-tab-lookup > h2 { font-size: var(--font-size-lg); line-height: 1.25; }
+  .browser-tab-lookup > .ui-input,
+  .browser-tab-lookup > .browser-tab-search-footer { margin-block: 0; }
+
+  /* Let the dialog scroll before a two-line result collapses. */
+  .browser-tab-search-results { min-block-size: calc(2lh + var(--space-2)); }
+  .browser-tab-search-results .browser-tab-search-result { padding-block: var(--space-0-5); }
+}
+
 @media (max-width: 24rem) {
   .browser-tab-lookup[open] { padding-inline: var(--space-2); }
-  .browser-tab-search-results .browser-tab-search-result { gap: var(--space-1); }
+  .browser-tab-search-results .browser-tab-search-result { gap: var(--space-1); padding-inline: var(--space-1); }
   .browser-tab-search-position { min-width: var(--space-4); }
 }
 
