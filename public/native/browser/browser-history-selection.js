@@ -92,8 +92,10 @@ export function selectHistoryVisits({ el, button, content, page, details, loadOl
       if (reviewing && confirm.isConnected) return remove(ids);
     }, "danger", () => back);
     confirm.setAttribute("aria-describedby", summary.id);
-    summary.textContent = t("Remove {count} selected visits? Other visits, bookmarks and tabs will be kept.")
-      .replace("{count}", String(ids.length));
+    summary.textContent = ids.length === 1
+      ? t("Remove 1 selected visit? Other visits, bookmarks and tabs will be kept.")
+      : t("Remove {count} selected visits? Other visits, bookmarks and tabs will be kept.")
+        .replace("{count}", String(ids.length));
     actions.replaceChildren(confirm, back, dismiss);
     content.replaceChildren(summary, list, actions);
     renderRows(visits);

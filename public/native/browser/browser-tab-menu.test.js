@@ -20,6 +20,22 @@ function setup() {
   return { api, host, tab, menu, items, actions, focusTab };
 }
 
+it.each(["scrollLeft", "scrollTop"])("ignores a delayed %s event from revealing the tab, but closes on a subsequent move", axis => {
+  const { api, host, tab, menu, focusTab } = setup();
+  api.close();
+  tab.focus();
+  host[axis] = 120;
+  fireEvent.keyDown(tab, { key: "F10", shiftKey: true });
+  fireEvent.scroll(host);
+  expect(menu.hidden).toBe(false);
+  expect(document.activeElement).toBe(menu.querySelector("button"));
+  host[axis] = 148;
+  fireEvent.scroll(host);
+  expect(menu.hidden).toBe(true);
+  expect(focusTab).toHaveBeenCalledExactlyOnceWith("source");
+  expect(document.activeElement).toBe(tab);
+});
+
 it("cycles matching localized initial letters and skips disabled actions without invoking them", () => {
   const { menu, items, actions } = setup();
   expect(document.activeElement).toBe(items[0]);
@@ -41,6 +57,28 @@ it("matches displayed translated characters, leaves unmatched keys and space to 
     expect(fireEvent.keyDown(menu, { key })).toBe(true);
     expect(document.activeElement).toBe(items[4]);
   }
+});
+
+it("reveals the focused action in short menus and starts at the top on reopen", () => {
+  const { menu, items, tab, actions } = setup();
+  Object.defineProperties(menu, { scrollHeight: { value: 240 }, clientHeight: { value: 105 } });
+  const revealed = [];
+  for (const item of items) {
+    item.scrollIntoView = options => {
+      expect(options.block).toBe("nearest");
+      expect(document.activeElement).toBe(item);
+      revealed.push(item);
+    };
+  }
+  for (const key of ["End", "ArrowDown", "ArrowUp", "Home", "c", "c"]) fireEvent.keyDown(menu, { key });
+  expect(revealed).toEqual([items[4], items[0], items[4], items[0], items[1], items[3]]);
+  for (const action of actions) expect(action.action).not.toHaveBeenCalled();
+  menu.scrollTop = 80;
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(document.activeElement).toBe(tab);
+  fireEvent.contextMenu(tab);
+  expect(menu.scrollTop).toBe(0);
+  expect(document.activeElement).toBe(menu.querySelector("button"));
 });
 
 it("does not intercept composition or command modifiers while a menu item is focused", () => {

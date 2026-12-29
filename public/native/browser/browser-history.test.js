@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, getByLabelText, getByRole, waitFor } from "@testing-library/dom";
-import { t } from "../../i18n.js";
+import { getLocale, setLocale, t, translateDocument } from "../../i18n.js";
 import { showBrowserHistory } from "./browser-history.js";
 const descriptors = ["showModal", "close"].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]);
 beforeEach(() => {
@@ -28,6 +28,52 @@ it("searches literal input, pages without replacing earlier results and displays
   fireEvent.input(getByLabelText(h.dialog, t("Search browsing history")), { target: { value: "%_" } }); fireEvent.submit(h.dialog.querySelector("form")); await idle(h.dialog);
   expect(h.calls.at(-1)).toEqual({ kind: "list", query: "%_", before: null });expect(h.dialog.querySelectorAll('[role="listitem"]')).toHaveLength(1);
 });
+it("keeps original visit names and fallback URLs through selection and removal review", async () => {
+  const url = "https://reading.example/guide";
+  const entries = ["Close", "关闭", "Bookmarks", ""].map((title, i) => ({ ...visit(4 - i), title, url }));
+  const { dialog, calls } = await open({ handle: () => ({ entries, nextBefore: null, latestId: 4 }) });
+  const action = label => getByRole(dialog, "button", { name: t(label) });
+  const checkNames = expected => {
+    translateDocument(dialog);
+    const names = Array.from(dialog.querySelectorAll(".browser-history-details"), row => row.firstElementChild.textContent);
+    expect(names).toEqual(expected);
+  };
+  checkNames(["Close", "关闭", "Bookmarks", url]);
+  expect(getByRole(dialog, "button", { name: `${t("Open visited page")}: Close`, description: url }).title).toBe(url);
+  action("Select visits").click();
+  checkNames(["Close", "关闭", "Bookmarks", url]);
+  const check = id => dialog.querySelector(`[data-visit-id="${id}"] input`);
+  check(4).click();
+  check(3).click();
+  action("Review removal").click();
+  checkNames(["Close", "关闭"]);
+  action("Change selected visits").click();
+  check(3).click();
+  action("Review removal").click();
+  checkNames(["Close"]);
+  expect(calls.map(request => request.kind)).toEqual(["list"]);
+  action("Confirm removal").click();
+  await idle(dialog);
+  expect(calls.slice(1)).toEqual([{ kind: "removeSelected", ids: [4] }]);
+});
+
+it.each([1, 2])("uses the English review and receipt for %i selected visits", async count => {
+  const locale = getLocale();
+  try {
+    setLocale("en");
+    const { dialog } = await open();
+    const action = name => getByRole(dialog, "button", { name });
+    action("Select visits").click();
+    for (const field of Array.from(dialog.querySelectorAll("input[type=checkbox]")).slice(0, count)) field.click();
+    action("Review removal").click();
+    const selected = count === 1 ? "1 selected visit" : "2 selected visits";
+    const description = `Remove ${selected}? Other visits, bookmarks and tabs will be kept.`;
+    getByRole(dialog, "button", { name: "Confirm removal", description }).click();
+    await idle(dialog);
+    expect(getByRole(dialog, "status").textContent).toBe(`Removed ${selected}.`);
+  } finally { setLocale(locale); }
+});
+
 it("requires explicit clear confirmation and sends the displayed watermark", async () => {
   const h = await open(); getByRole(h.dialog, "button", { name: t("Clear browsing history") }).click(); await idle(h.dialog);
   expect(h.calls.every(r => r.kind === "list")).toBe(true);
@@ -222,7 +268,7 @@ it.each(["remove", "removeSelected", "clear"])("remembers a successful %s while 
   expect(Boolean(dialog.querySelector('[data-visit-id="1"]'))).toBe(kind !== "clear");
   expect(dialog.querySelector(".browser-history-confirm").hidden).toBe(true);
   expect(clear.disabled).toBe(kind === "clear");
-  const receipt = kind === "removeSelected" ? t("Removed {count} selected visits.").replace("{count}", "1")
+  const receipt = kind === "removeSelected" ? t("Removed 1 selected visit.")
     : t(kind === "clear" ? "Browsing history cleared" : "History visit removed");
   expect(getByRole(dialog, "status").textContent).toContain(receipt);
   expect(getByRole(dialog, "status").textContent).toContain("History refresh unavailable");

@@ -59,6 +59,37 @@ it("distinguishes equal titles without revealing parameters or unsupported pages
   }));
 });
 
+it("shows readable session paths without changing the selected ID, preview address or saved URL", async () => {
+  const path = "https://docs.example/%E8%AE%BE%E8%AE%A1/%E6%8C%87%E5%8D%97%2F%3F%23%FF%E2%80%AE";
+  const readable = "https://docs.example/设计/指南%2F%3F%23%FF%E2%80%AE";
+  const imported = [{ id: "new", url: path }];
+  const request = vi.fn(async command => {
+    if (command.kind === "export") return { saved: 1 };
+    if (command.kind === "preview") return { profile: "Sandbox", reviewId: "path", tabs: imported };
+    return { revision: 4 };
+  });
+  const restored = vi.fn();
+  const tabs = [{ id: "first", title: "<example>", url: `${path}?omitted#discard` }];
+  const dialog = showSessionTransfer({
+    state: { ...state, session: { revision: 3, tabs } }, request, restored, onClose: vi.fn(),
+  });
+  const screen = within(dialog);
+  expect(dialog.querySelector("example")).toBeNull();
+  expect(dialog.outerHTML).not.toMatch(/omitted|discard/);
+  const address = screen.getByText(readable);
+  expect(address.dir).toBe("ltr");
+  expect(address.title).toBe(path);
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Save selected tabs"));
+  await screen.findByText(/Tabs saved/);
+  expect(request).toHaveBeenCalledWith({ kind: "export", profile: "profile-a", revision: 3, ids: ["first"] });
+  fireEvent.click(screen.getByText("Review session file"));
+  await screen.findByText("Tabs to add · 1");
+  expect(within(dialog.querySelector("ol")).getByText(readable).title).toBe(path);
+  fireEvent.click(screen.getByText("Add tabs to this profile"));
+  await waitFor(() => expect(restored).toHaveBeenCalledWith({ revision: 4 }, [{ id: "new", url: path }]));
+});
+
 it("keeps file preview available in a window with no exportable web pages", () => {
   const request = vi.fn();
   const dialog = showSessionTransfer({
