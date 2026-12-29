@@ -1,3 +1,4 @@
+import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
 import "../public/native/browser/browser-app.css";
 import "../public/native/browser/browser-downloads.css";
 import "./shell.css";
@@ -10,11 +11,16 @@ import { sessionConflictLabel, withSessionRecovery } from "./session-recovery.js
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 import { createSampleView } from "./sample-find.js";
 
+const studio = await loadStudioSettings();
+if (studio.theme) {
+  document.documentElement.dataset.theme = studio.theme;
+  document.documentElement.style.colorScheme = ["night", "midnight", "dawn"].includes(studio.theme) ? "dark" : "light";
+}
 const persistent = import.meta.env.MODE === "native";
 const byId = id => document.getElementById(id);
 const native = withSessionRecovery(nativeRequest, { bar: byId("devbar"), reload: () => location.reload() });
 setupWorkspaceLanguage({
-  link: byId("lang"), mode: byId("mode"), persistent,
+  link: byId("lang"), mode: byId("mode"), persistent, defaultLocale: studio.locale,
   onChange() {
     const hint = byId("browser-startup-mode-hint");
     if (hint) hint.textContent = browserHost.startupModeHint;
@@ -76,3 +82,6 @@ const browserHost = createHost(persistent ? native : memory(), render, report, {
 const app = setupBrowserApp({ ...browserHost, ...offlineDrafts() });
 app.renderContent(byId("app"));
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());
+
+const removeSettings = addStudioSettingsButton(document.querySelector("#devbar"));
+import.meta.hot?.dispose(removeSettings);

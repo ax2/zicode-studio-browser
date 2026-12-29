@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { getLocale, setLocale } from "../public/native/studio-browser-sdk.js";
+import { setupWorkspaceLanguage } from "./workspace-language.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
 
 vi.mock("../public/native/browser/browser-app.js", () => ({
@@ -16,6 +17,18 @@ afterEach(() => {
   setLocale(previous);
   history.replaceState(null, "", original);
 });
+
+it.each([["/?demo=1", "en"], ["/?lang=zh-CN", "zh-CN"]])(
+  "uses the SDK locale unless the URL overrides it at %s", (path, expected) => {
+    history.replaceState(null, "", path);
+    setupWorkspaceLanguage({
+      link: document.getElementById("lang"), mode: document.getElementById("mode"),
+      defaultLocale: "en", onChange: vi.fn(),
+    });
+    expect(getLocale()).toBe(expected);
+    expect(document.documentElement.lang).toBe(expected);
+  },
+);
 
 it("keeps a live session and its document in place when the workspace language changes", async () => {
   await import("./main.js");
