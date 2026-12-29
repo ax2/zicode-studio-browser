@@ -11,16 +11,22 @@ function selectedEvidence({ text: _text, textTruncated: _textTruncated, ...sourc
   return { ...source, selectionOnly: true, truncated: source.selectionTruncated };
 }
 
-function previewSource(source, position, selectionOnlyTabs, onChange) {
+function previewSource(source, position, selectionOnlyTabs, onChange, marker) {
   const element = document.createElement("details");
   const summary = document.createElement("summary");
   const title = source.title || source.url;
+  const titleText = document.createElement("bdi");
+  titleText.setAttribute("translate", "no");
+  titleText.textContent = title;
   const url = document.createElement("p"); url.textContent = source.url;
+  url.dir = "ltr";
+  url.setAttribute("translate", "no");
   const time = document.createElement("p"); time.textContent = t("Captured at") + " · " + source.capturedAt;
   const excerpt = document.createElement("textarea");
   excerpt.className = "ui-textarea";
   excerpt.readOnly = true;
   excerpt.setAttribute("aria-label", t("Comparison source text"));
+  if (marker) excerpt.setAttribute("aria-describedby", marker.id);
   element.append(summary, url, time);
 
   const hasSelection = Boolean(source.selection.trim());
@@ -31,6 +37,7 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
     const label = document.createElement("label"); label.className = "ui-toolbar";
     choice = document.createElement("input"); choice.type = "checkbox";
     choice.setAttribute("aria-label", t(key) + " · [" + position + "] " + title);
+    if (marker) choice.setAttribute("aria-describedby", marker.id);
     label.append(choice, t(key));
     element.append(label);
   }
@@ -42,7 +49,8 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
   function render() {
     const only = selectionOnlyTabs.has(source.tab);
     if (choice) choice.checked = only;
-    summary.textContent = "[" + position + "] " + title;
+    summary.replaceChildren(`[${position}] `, titleText);
+    if (marker) summary.append(" · ", marker);
     if (only) summary.append(" · ", t("Selected text"));
     if (only ? source.selectionTruncated : source.truncated) appendPartialCapture(summary);
     const unavailable = only ? !hasSelection : !hasExcerpt;
@@ -69,8 +77,8 @@ function previewSource(source, position, selectionOnlyTabs, onChange) {
   } };
 }
 
-export function showBrowserComparisonEvidence(container, sources, selectionOnlyTabs, open, onChange) {
-  const previews = sources.map((source, index) => previewSource(source, index + 1, selectionOnlyTabs, onChange));
+export function showBrowserComparisonEvidence(container, sources, selectionOnlyTabs, open, onChange, marker) {
+  const previews = sources.map((source, index) => previewSource(source, index + 1, selectionOnlyTabs, onChange, marker(source.tab, index + 1)));
   for (const { element } of previews) element.open = open;
   container.replaceChildren(...previews.map(preview => preview.element));
   return {

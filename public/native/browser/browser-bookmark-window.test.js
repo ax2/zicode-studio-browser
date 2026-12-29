@@ -45,6 +45,7 @@ async function open({ privateWindow = false, fail = false } = {}) {
     if (command === "browser_bookmarks") {
       if (request.kind === "list") return structuredClone(library);
       writes.push(request);
+      if (request.expectedRevision !== library.revision) throw Error("stale_bookmarks");
       if (fail) throw Error("changed");
       return { revision: 10, folders: request.folders, bookmarks: request.bookmarks };
     }
@@ -74,7 +75,7 @@ async function open({ privateWindow = false, fail = false } = {}) {
     choices[0].click();
     return dialog;
   };
-  return { state, owner, writes, preview };
+  return { state, owner, writes, preview, library };
 }
 
 it("uses one revision-checked save from the browser menu, in current tab order", async () => {
@@ -99,6 +100,57 @@ it("uses one revision-checked save from the browser menu, in current tab order",
   expect(write.folders).toEqual([{ title: "Reading", id: expect.any(String), parentId: null, position: 1 }]);
   expect(write.bookmarks.map(row => row.title)).toEqual(["Existing", "first", "third"]);
   expect(write.bookmarks.slice(1).map(row => [row.folderId, row.position])).toEqual([[write.folders[0].id, 0], [write.folders[0].id, 1]]);
+});
+
+it("reloads two newer libraries without resubmitting and only appends the reviewed tabs on confirmation", async () => {
+  const { owner, preview, library, writes } = await open();
+  const dialog = await preview();
+  const filter = getByRole(dialog, "searchbox");
+  fireEvent.input(filter, { target: { value: "second" } });
+  button(dialog, "Review selected tabs").click();
+  const submitButton = button(dialog, submit);
+  const reload = () => button(dialog, "Reload and keep selected tabs");
+  for (const revision of [10, 11]) {
+    library.revision = revision;
+    library.folders.push({ id: String(revision), title: `Folder ${revision}`, parentId: null, position: revision });
+    library.bookmarks.push({ id: `other-${revision}`, title: `Other ${revision}`, url: `https://example.org/${revision}`, folderId: null });
+    submitButton.click();
+    await waitFor(() => expect(document.activeElement).toBe(reload()));
+    expect(submitButton.disabled).toBe(true);
+    expect(writes).toHaveLength(revision - 9);
+    reload().click();
+    await waitFor(() => expect(submitButton.disabled).toBe(false));
+    expect(writes).toHaveLength(revision - 9);
+    expect(getByRole(dialog, "textbox").value).toBe("  Reading  ");
+    expect(dialog.querySelectorAll("input:checked")).toHaveLength(2);
+    expect(owner.querySelector(".browser-bookmark-list").textContent).toContain(`Other ${revision}`);
+  }
+  button(dialog, "Back to results").click();
+  expect(filter.value).toBe("second");
+  expect(getByRole(dialog, "checkbox").checked).toBe(false);
+  submitButton.click();
+  await waitFor(() => expect(dialog.open).toBe(false));
+  expect(writes.map(item => item.expectedRevision)).toEqual([9, 10, 11]);
+  const { folders, bookmarks } = writes[2];
+  expect(folders.slice(0, 2)).toEqual(library.folders);
+  expect(folders[2]).toMatchObject({ title: "Reading", parentId: null, position: 12 });
+  expect(bookmarks.slice(0, 3)).toEqual(library.bookmarks);
+  expect(bookmarks.slice(3).map(item => [item.title, item.folderId])).toEqual([["first", folders[2].id], ["third", folders[2].id]]);
+});
+
+it("refuses a reload when the active profile changes after a conflict", async () => {
+  const { preview, state, library, writes } = await open();
+  const dialog = await preview();
+  library.revision++;
+  button(dialog, submit).click();
+  const reload = await waitFor(() => button(dialog, "Reload and keep selected tabs"));
+  state.profileId = "different";
+  reload.click();
+  await waitFor(() => expect(dialog.textContent).toContain(t("Window tabs changed. Cancel and review them again.")));
+  expect(button(dialog, submit).disabled).toBe(true);
+  expect(writes).toHaveLength(1);
+  button(dialog, "Cancel").click();
+  expect(dialog.open).toBe(false);
 });
 
 it("never launches the window action in a private profile", async () => {
