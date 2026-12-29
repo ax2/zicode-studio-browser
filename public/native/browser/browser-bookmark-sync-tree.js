@@ -71,6 +71,31 @@ export function createBookmarkSyncTree(
   }
   const folderIndex = createBookmarkFolderIndex(folders);
   const selection = () => [...inputs].filter(([, input]) => input.checked && !input.disabled).map(([id]) => id);
+  const reminder = element("div");
+  reminder.setAttribute("aria-live", "polite");
+  reminder.setAttribute("aria-atomic", "true");
+  function updateSelection() {
+    const selected = selection();
+    if (decisions.size) {
+      // Follow the displayed tree, even if the user checked the last bookmark first.
+      const missing = selected.flatMap(id => Object.values(decisions.get(id) ?? {})).filter(choice => !choice.value);
+      reminder.replaceChildren();
+      if (missing.length) {
+        const jump = element("button");
+        jump.type = "button";
+        jump.className = "ui-button ui-button--secondary";
+        const label = element("span", "Review unresolved fields");
+        label.dataset.i18nText = "Review unresolved fields";
+        jump.append(label, ` (${missing.length})`);
+        jump.onclick = () => {
+          missing[0].focus({ preventScroll: true });
+          missing[0].scrollIntoView?.({ block: "center" });
+        };
+        reminder.append(jump);
+      }
+    }
+    onSelection(selected);
+  }
   let rendered = 0;
   function children(parent) {
     const list = element("ul");
@@ -87,7 +112,7 @@ export function createBookmarkSyncTree(
             choice.disabled = !check.checked;
             if (!check.checked) choice.value = "";
           }
-          onSelection(selection());
+          updateSelection();
         };
         inputs.set(entry.id, check);
         label.append(check);
@@ -136,7 +161,7 @@ export function createBookmarkSyncTree(
             choice.add(new Option(t("Choose a value"), ""));
             choice.add(new Option(t("Keep local value"), "local"));
             choice.add(new Option(t(restoring ? "Use the saved version" : "Use incoming value"), "incoming"));
-            choice.onchange = () => onSelection(selection());
+            choice.onchange = updateSelection;
             if (!decisions.has(entry.id)) decisions.set(entry.id, {});
             decisions.get(entry.id)[key] = choice;
             block.append(name, choice);
@@ -174,6 +199,7 @@ export function createBookmarkSyncTree(
   if (folders.length || bookmarks.length) {
     if (selectable) group.append(element("p", "Parent folders are included with selected entries."));
     group.append(children(null));
+    if (decisions.size) group.append(reminder);
     // Duplicates are rejected above, so any unreachable row means a broken parent or cycle.
     if (rendered !== parents.size) invalid();
   } else {

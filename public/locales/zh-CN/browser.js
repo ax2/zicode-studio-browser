@@ -536,6 +536,7 @@ export default {
   "Exchange pairing and transfer codes manually.": "请手动交换配对码和传输码。",
   "Select bookmarks and folders": "选择书签和文件夹",
   "Bookmarks in this transfer": "本次传输的书签",
+  "Review unresolved fields": "定位待处理字段",
   "Transfer total including parent folders": "传输总数（含上级文件夹）",
   "Parent folders are included with selected entries.": "选择条目时会一并包含其上级文件夹。",
   "An entry with this ID already exists in this window.": "此窗口中已有相同标识的条目。",
