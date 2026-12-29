@@ -10,3 +10,9 @@ it("keeps browser translations separate from shared Studio messages", () => {
     expect(t(key, "en")).toBe(key);
   }
 });
+
+it("provides the Notes title label locally without exporting a duplicate desktop key", () => {
+  expect(t("Note title", "zh-CN")).toBe("笔记标题");
+  expect(t("Note title", "en")).toBe("Note title");
+  expect(Object.hasOwn(browser, "Note title")).toBe(false);
+});

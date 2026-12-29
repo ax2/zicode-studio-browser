@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { appendPartialCapture } from "./browser-capture-status.js";
+import { captureLabel, captureSummary, setCaptureName } from "./browser-capture-language.js";
 
 export function selectCapturedTables(tables = [], tableIndexes) {
   return tableIndexes ? tables.filter((_, index) => tableIndexes.includes(index)) : tables;
@@ -13,7 +14,7 @@ function appendTableText(element, value) {
 
 export function renderBrowserCaptureTables(tables, controls = []) {
   const scroll = document.createElement("div"); scroll.className = "browser-capture-tables-scroll";
-  scroll.tabIndex = 0; scroll.setAttribute("role", "region"); scroll.setAttribute("aria-label", t("Page tables"));
+  scroll.tabIndex = 0; scroll.setAttribute("role", "region"); setCaptureName(scroll, "Page tables");
   for (const [index, { caption, rows, firstRowHeader }] of tables.entries()) {
     if (controls[index]) scroll.append(controls[index]);
     const table = document.createElement("table");
@@ -34,7 +35,7 @@ export function renderBrowserCaptureTables(tables, controls = []) {
   return scroll;
 }
 
-export function createBrowserCaptureTables(page) {
+export function createBrowserCaptureTables(page, localize = update => update()) {
   const tables = page.tables ?? [];
   const all = document.createElement("input"); all.type = "checkbox";
   const multiple = tables.length > 1;
@@ -55,17 +56,14 @@ export function createBrowserCaptureTables(page) {
   if (!tables.length && !page.tablesTruncated) return { attachments };
 
   const element = document.createElement("details"); element.className = "browser-capture-tables";
-  const summary = document.createElement("summary");
-  summary.textContent = `${t("Page tables")} (${tables.length})`;
+  const summary = captureSummary("Page tables", tables.length);
   if (page.tablesTruncated) appendPartialCapture(summary);
   element.append(summary);
   if (tables.length) {
     const share = document.createElement("label");
-    share.append(all, t(multiple ? "Include all structured tables" : "Include tables in the page note or chat draft"));
+    share.append(all, captureLabel(multiple ? "Include all structured tables" : "Include tables in the page note or chat draft"));
     element.append(share);
-    const help = document.createElement("p");
-    help.textContent = t("Table selections attach structured data. Page text can still contain words from tables.");
-    element.append(help);
+    element.append(captureLabel("Table selections attach structured data. Page text can still contain words from tables.", "p"));
 
     all.addEventListener("change", () => {
       for (const choice of choices) choice.checked = all.checked;
@@ -73,9 +71,13 @@ export function createBrowserCaptureTables(page) {
     });
     const labels = multiple ? choices.map((choice, index) => {
       const { caption } = tables[index];
-      const name = t("Include table {number}").replace("{number}", String(index + 1));
+      const name = document.createElement("span");
       choice.type = "checkbox";
-      choice.setAttribute("aria-label", caption ? `${name} · ${caption}` : name);
+      localize(() => {
+        const title = t("Include table {number}").replace("{number}", String(index + 1));
+        name.textContent = title;
+        choice.setAttribute("aria-label", caption ? `${title} · ${caption}` : title);
+      });
       choice.addEventListener("change", updateAll);
       const label = document.createElement("label");
       label.append(choice, name);
@@ -84,9 +86,7 @@ export function createBrowserCaptureTables(page) {
     element.append(renderBrowserCaptureTables(tables, labels));
   }
   if (page.tablesTruncated) {
-    const limit = document.createElement("p");
-    limit.textContent = t("Only some table data is shown.");
-    element.append(limit);
+    element.append(captureLabel("Only some table data is shown.", "p"));
   }
   return { attachments, element };
 }
