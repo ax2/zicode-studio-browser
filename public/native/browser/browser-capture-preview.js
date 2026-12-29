@@ -295,6 +295,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     for (const update of refreshers) update();
   }
   if (dock) {
+    dialog.browserDocumentRevision = capture.documentRevision;
     dialog.refreshBrowserCaptureLanguage = refreshLanguage;
     dialog.checkBrowserComparison = compare?.checkSources;
     dialog.invalidateBrowserCapture = restoreFocus => {

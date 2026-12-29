@@ -962,8 +962,13 @@ export function setupBrowserApp(options = {}) {
         const id = payload.tab;
         // Restored tabs and links can start loading before their tab is saved.
         if (!tab && !creatingTabs.has(id) && !nativeTabs.has(id)) return;
-        if (payload.kind === "navigationStarted") {
-          navigationStates.set(id, "loading");
+        const started = payload.kind === "navigationStarted";
+        // A resumed host can report a new document without first reporting navigationStarted.
+        // Older status replies may leave the open capture as the only known revision.
+        const previous = documentRevisions.get(id) ?? (id === active ? assistant?.firstElementChild?.browserDocumentRevision : undefined);
+        const replaced = previous && payload.documentRevision && previous !== payload.documentRevision;
+        if (started) navigationStates.set(id, "loading");
+        if (started || replaced) {
           questionDrafts.delete(id);
           documentRevisions.delete(id);
           blockedPermissions.delete(id);
@@ -977,7 +982,8 @@ export function setupBrowserApp(options = {}) {
             clearDeveloperToolsError();
             void find.close();
           }
-        } else {
+        }
+        if (!started) {
           if (payload.documentRevision) documentRevisions.set(id, payload.documentRevision);
           if (!payload.success && !payload.canceled && navigationStates.get(id) !== "stopping") navigationStates.set(id, "failed");
           else navigationStates.delete(id);
