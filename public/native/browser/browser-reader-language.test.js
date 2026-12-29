@@ -18,7 +18,7 @@ afterEach(() => {
   setLocale(locale);
 });
 
-function read(title = "Bookmarks", open = vi.fn()) {
+function read(title = "Bookmarks", open = vi.fn(), position = {}) {
   const url = "https://docs.example/guide";
   const page = {
     title, url, truncated: true,
@@ -34,7 +34,7 @@ function read(title = "Bookmarks", open = vi.fn()) {
       { kind: "paragraph", text: "Open", links: [{ start: 0, end: 4, url: "https://reading.example/" }] },
     ],
   };
-  showBrowserReader(page, vi.fn(), {}, open);
+  showBrowserReader(page, vi.fn(), position, open);
   const dialog = document.querySelector(".browser-reader-dialog");
   const region = dialog.querySelector('[role="region"]');
   const article = dialog.querySelector("article");
@@ -112,4 +112,46 @@ it("changes the link failure message without retrying or translating the link", 
   }
   expect(open).toHaveBeenCalledTimes(1);
   expect(open.mock.calls[0][0]).toBe("https://reading.example/");
+});
+
+it("resumes the original reference and chapter after changing languages between tabs", () => {
+  const first = read();
+  setLocale("zh-CN");
+  first.region.scrollTop = 120;
+  first.link.click();
+  first.region.scrollTop = 480;
+  first.external.click();
+  const [destination, position] = first.open.mock.calls[0];
+  expect(destination).toBe("https://reading.example/");
+  first.dialog.remove();
+
+  setLocale("en");
+  const resumed = read("Bookmarks", vi.fn(), structuredClone(position));
+  expect(document.activeElement).toBe(resumed.external);
+  expect(resumed.region.scrollTop).toBe(480);
+  setLocale("zh-CN");
+  resumed.back.click();
+  expect(document.activeElement).toBe(resumed.link);
+  expect(resumed.link.textContent).toBe("Close");
+  expect(resumed.region.scrollTop).toBe(120);
+  expect(resumed.open).not.toHaveBeenCalled();
+});
+
+it("reports a pending link failure in the current language without reopening the link", async () => {
+  let reject;
+  const open = vi.fn(() => new Promise((_, fail) => { reject = fail; }));
+  const { dialog, external } = read("Open", open);
+  external.focus();
+  external.click();
+  setLocale("en");
+  external.click();
+  reject(new Error("rejected"));
+  await vi.waitFor(() => expect(external.hasAttribute("aria-disabled")).toBe(false));
+  const status = dialog.querySelector('[role="status"]');
+  expect(status.textContent).toBe("Could not open the article link.");
+  setLocale("zh-CN");
+  expect(status.textContent).toBe(t("Could not open the article link."));
+  expect(document.activeElement).toBe(external);
+  expect(external.textContent).toBe("Open");
+  expect(open).toHaveBeenCalledTimes(1);
 });

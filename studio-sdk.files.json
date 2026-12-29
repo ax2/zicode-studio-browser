@@ -17,5 +17,7 @@
   "public/ui/inert-document.js": "shared/public/ui/inert-document.js",
   "public/ui/localized-copy-label.js": "shared/public/ui/localized-copy-label.js",
   "public/ui/markdown-literals.js": "shared/public/ui/markdown-literals.js",
-  "public/ui/markdown.js": "shared/public/ui/markdown.js"
+  "public/ui/markdown.js": "shared/public/ui/markdown.js",
+  "sdk/standalone-settings-server.js": "shared/public/standalone-settings-server.js",
+  "sdk/standalone-settings.ts": "shared/frontend/src/standalone-settings.ts"
 }
