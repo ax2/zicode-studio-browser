@@ -16,6 +16,8 @@ import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createBrowserFullscreen } from "./browser-fullscreen.js";
 import { showBrowserTabSearch } from "./browser-tab-search.js";
 import { createBrowserTabStrip } from "./browser-tab-strip.js";
+import { createBrowserTabLabeler } from "./browser-tab-identity.js";
+import { labelControl, refreshShortcutTitles } from "./browser-control-labels.js";
 import { createBrowserOverlayPreview, browserLauncherOverlayOpen, browserOverlayOpen } from "./browser-overlay-preview.js";
 import { createBrowserPopups, insertBrowserLinkedTab } from "./browser-popups.js";
 import { observeBrowserWindow } from "./browser-window-state.js";
@@ -23,7 +25,7 @@ import { createHiddenBrowserView, isBrowserViewportMismatch, withBrowserViewport
 import { browserTabNumber, setupBrowserShortcuts } from "./browser-shortcuts.js";
 import { createBrowserFind } from "./browser-find.js";
 import { createBrowserPageControls, applyBrowserPageSetting, nextPageZoom, persistBrowserPageSetting } from "./browser-page-controls.js";
-import { browserPinLimit, groupBrowserTabs, moveBrowserTab, setBrowserTabGroup, setupBrowserTabOrdering, toggleBrowserTabPin } from "./browser-tab-order.js";
+import { browserPinLimit, groupBrowserTabs, insertReopenedTab, moveBrowserTab, setBrowserTabGroup, setupBrowserTabOrdering, toggleBrowserTabPin } from "./browser-tab-order.js";
 import { showBrowserTabGroup } from "./browser-tab-group-dialog.js";
 import { createTabGroupLabel, tabGroupBadge } from "./browser-tab-group-labels.js";
 import { showBrowserProfiles } from "./browser-profiles.js";
@@ -622,11 +624,7 @@ export function setupBrowserApp(options = {}) {
     if (!entry) return;
     const tab = { ...entry.tab };
     if (tab.pinned && tabs.filter(item => item.pinned).length >= browserPinLimit) tab.pinned = false;
-    await activation.add(tab, { current, insert: (items, candidate) => {
-      const restored = [...items];
-      restored.splice(Math.min(entry.index, items.length), 0, candidate);
-      return groupBrowserTabs(restored);
-    } });
+    await activation.add(tab, { current, insert: (items, candidate) => insertReopenedTab(items, candidate, entry.index) });
   }
   async function tabShortcut(action, source) {
     // Queued events must not close or move a tab selected after the key press.
@@ -757,6 +755,7 @@ export function setupBrowserApp(options = {}) {
     paintReloadControl();
     const focusedTab = tabStripControls.focusedControl();
     if (!ordering.dragging) {
+    const labelBrowserTab = createBrowserTabLabeler(tabs);
     tabsHost.replaceChildren();
     const groupLabel = createTabGroupLabel(tabs);
     for (const tab of tabs) {
@@ -769,7 +768,6 @@ export function setupBrowserApp(options = {}) {
       if (tab.pinned) {
         item.dataset.pinned = "";
         button.title = tab.title || tab.url;
-        button.setAttribute("aria-label", `${tab.title || tab.url} (${t("Pinned tab")})`);
       }
       const label = document.createElement("span"); label.className = "browser-tab-label"; label.textContent = tab.title || tab.url;
       button.replaceChildren(createBrowserTabIcon(tab.localPdf ? "about:blank" : tab.url, favicons.get(tab.id)), label);
@@ -780,7 +778,7 @@ export function setupBrowserApp(options = {}) {
         button.title = `${name} · ${tab.title || tab.url}`;
         button.setAttribute("aria-label", button.title);
       }
-      const exit = makeButton("×", () => close(tab.id)); exit.className = "ui-icon-button ui-icon-button--xs ui-icon-button--ghost browser-tab-close"; exit.setAttribute("aria-label", `${t("Close tab")}: ${tab.title || tab.url}`); exit.title = `${t("Close tab")} (Ctrl+W)`; exit.setAttribute("aria-keyshortcuts", "Control+w");
+      const exit = makeButton("×", () => close(tab.id)); exit.className = "ui-icon-button ui-icon-button--xs ui-icon-button--ghost browser-tab-close"; exit.setAttribute("aria-keyshortcuts", "Control+w");
       ordering.decorate(item, button, tab.id);
       button.setAttribute("aria-haspopup", "menu");
       button.setAttribute("aria-keyshortcuts", `${button.getAttribute("aria-keyshortcuts")} Shift+F10`);
@@ -788,11 +786,11 @@ export function setupBrowserApp(options = {}) {
       if (tab.muted && !tab.pinned) {
         const unmute = makeButton("", () => changePageSettings(tab.id, { kind: "muted", value: false }));
         unmute.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-tab-unmute";
-        unmute.title = t("Unmute tab"); unmute.setAttribute("aria-label", `${t("Unmute tab")}: ${tab.title || tab.url}`);
         unmute.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-6 4H2v6h3l6 4zM16 9l5 6M21 9l-5 6"/></svg>';
         item.append(unmute);
       }
       if (!tab.pinned) item.append(exit);
+      labelBrowserTab(item);
       tabsHost.append(item);
     }
     }
@@ -1040,8 +1038,10 @@ export function setupBrowserApp(options = {}) {
     window.addEventListener("zicode:locale-changed", () => {
       menuLanguage();
       refreshNavigationLanguage?.();
+      tabStripControls.refreshLanguage(tabs, ordering);
       find.refreshMatchControls();
       paintStatus();
+      checkComparison();
       if (siteSettingsPanel?.current()) siteSettingsPanel.panel.setBlockedPermissions(blockedPermissions.get(active));
       refreshDeveloperTools?.();
     });
@@ -1067,7 +1067,8 @@ export function setupBrowserApp(options = {}) {
     root = document.createElement("section"); root.className = "studio-browser";
     strip = document.createElement("div"); strip.className = "browser-tab-strip";
     strip.dataset.pageHeaderOwner = "com.zicode.browser";
-    tabsHost = document.createElement("div"); tabsHost.className = "browser-tabs"; tabsHost.setAttribute("role", "tablist"); tabsHost.setAttribute("aria-label", t("Browser tabs"));
+    tabsHost = document.createElement("div"); tabsHost.className = "browser-tabs"; tabsHost.setAttribute("role", "tablist");
+    labelControl(tabsHost, "Browser tabs", "aria-label");
     ordering = setupBrowserTabOrdering(tabsHost, { onMove: change => void act(() => reorder(change)), onFinish: paint });
     const newTab = makeButton("+");
     newTab.addEventListener("click", () => void queueBlankTab().catch(() => {}));
@@ -1143,8 +1144,9 @@ export function setupBrowserApp(options = {}) {
     });
     const footer = document.createElement("div"); footer.className = "browser-footer";
     status = document.createElement("span"); status.setAttribute("role", "status");
-    startup = document.createElement("select"); startup.className = "ui-select"; startup.setAttribute("aria-label", t("Start Studio in")); startup.title = t("Start Studio in");
-    for (const [value, label] of [["browser", "Browser"], ["workspace", "Workspace"]]) { const option = document.createElement("option"); option.value = value; option.textContent = t(label); startup.append(option); }
+    startup = document.createElement("select"); startup.className = "ui-select";
+    labelControl(startup, "Start Studio in", "aria-label", "title");
+    for (const [value, label] of [["browser", "Browser"], ["workspace", "Workspace"]]) { const option = document.createElement("option"); option.value = value; labelControl(option, label, "text"); startup.append(option); }
     startup.disabled = true;
     startup.addEventListener("change", () => chooseStartupMode(startup.value));
     find = createBrowserFind({ control, getTab: selected, address, available: () => visible && initialized && !blocked() && pageAvailable(active),
@@ -1385,6 +1387,7 @@ export function setupBrowserApp(options = {}) {
     downloads.setAttribute("aria-keyshortcuts", "Control+j");
     downloads.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>';
     refreshNavigationLanguage = () => {
+      refreshShortcutTitles(options);
       address.setAttribute("aria-label", t("Web address"));
       address.placeholder = t("Search or enter a web address");
       go.textContent = t("Go");
@@ -1464,6 +1467,7 @@ export function setupBrowserApp(options = {}) {
     });
     nav.append(footer);
     const filePickerSpace = makeButton(t("Use fullscreen to choose files"), () => fullscreen.toggle());
+    filePickerSpace.dataset.i18nText = "Use fullscreen to choose files";
     filePickerSpace.classList.add("browser-file-picker-space");
     pageBody = document.createElement("div"); pageBody.className = "browser-page-body";
     pageBody.append(pageArea);
@@ -1884,6 +1888,7 @@ export function setupBrowserApp(options = {}) {
     const reread = source => readSource(requestFor(source));
     const comparison = (onPrepareDraft || modelActions) && {
       peers,
+      getTabs: () => tabs,
       readSource,
       sourcesCurrent,
       prepare: onPrepareDraft && ((sources, isPreparing) => prepareBrowserComparisonDraft({

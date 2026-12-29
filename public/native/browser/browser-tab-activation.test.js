@@ -895,7 +895,8 @@ it("opens a mixed Explorer drop in order and keeps local documents out of the sa
   const nameLength = new DataView(payload.buffer).getUint16(0, true);
   expect(new TextDecoder().decode(payload.subarray(2, 2 + nameLength))).toBe("说明.pdf");
   expect(new TextDecoder().decode(payload.subarray(2 + nameLength))).toBe("%PDF-1.7");
-  const sameName = h.root.querySelectorAll('button[role="tab"][aria-label="说明.txt"]');
+  const sameName = [...h.root.querySelectorAll('button[role="tab"]')].slice(-2);
+  expect(sameName.map(button => button.getAttribute("aria-label"))).toEqual(["说明.txt · #6", "说明.txt · #7"]);
   sameName[0].click();
   await waitFor(() => expect(h.root.querySelector(".browser-local-document pre")?.textContent).toBe("第一行\n第二行"));
   expect(h.requests.filter(request => request.kind === "navigate")).toEqual([]);

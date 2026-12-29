@@ -1,5 +1,7 @@
 import { t, randomId } from "../studio-browser-sdk.js";
+import { setCaptureLabel as setLabel } from "./browser-capture-status.js";
 import { showBrowserComparisonEvidence } from "./browser-comparison-evidence.js";
+import { comparisonTabDetails, createComparisonTabLabels } from "./browser-comparison-tabs.js";
 
 const maxPeers = 2;
 const textLimit = 12000;
@@ -26,28 +28,31 @@ export function comparisonSource(capture) {
 
 export function createBrowserCompare({
   capture, selectionScope, peers, readSource, prepare, setBusy, isOpen, onPrepared, opensChat, direct,
-  canStart = () => true, sourcesCurrent = () => true,
+  canStart = () => true, sourcesCurrent = () => true, getTabs,
 }) {
   const panel = document.createElement("fieldset"); panel.className = "browser-compare"; panel.hidden = true;
   panel.id = `browser-compare-${randomId()}`;
-  const legend = document.createElement("legend"); legend.textContent = t("Compare open tabs"); panel.append(legend);
+  const tabLabels = createComparisonTabLabels(panel, getTabs);
+  const legend = document.createElement("legend"); setLabel(legend, "Compare open tabs"); panel.append(legend);
   const button = document.createElement("button"); button.type = "button"; button.className = "ui-button ui-button--secondary";
-  button.textContent = t("Compare open tabs");
+  setLabel(button, "Compare open tabs");
   button.setAttribute("aria-controls", panel.id);
   button.setAttribute("aria-expanded", "false");
   const hint = document.createElement("p");
-  hint.textContent = t(peers.length ? (direct ? "Choose one or two loaded tabs and review their excerpts." :
+  setLabel(hint, peers.length ? (direct ? "Choose one or two loaded tabs and review their excerpts." :
     "Choose one or two loaded tabs. Review the sources before preparing a draft.") : "Open another web page before comparing tabs.");
   if (!peers.length) hint.tabIndex = -1;
   panel.append(hint);
 
-  let pending = null;
+  let pending = null, review;
   function setExpanded(expanded) {
     if (expanded === !panel.hidden) return;
     const restoreFocus = !expanded && panel.contains(document.activeElement);
     panel.hidden = !expanded;
     button.setAttribute("aria-expanded", String(expanded));
     if (expanded) {
+      tabLabels.refresh();
+      review?.refreshLanguage();
       (panel.querySelector("input") ?? hint).focus();
     } else {
       if (restoreFocus) button.focus({ preventScroll: true });
@@ -60,10 +65,14 @@ export function createBrowserCompare({
 
   const choices = document.createElement("div"); choices.className = "browser-compare-choices";
   choices.setAttribute("role", "group"); choices.setAttribute("aria-label", t("Other loaded tabs"));
+  choices.dataset.i18nAriaLabel = "Other loaded tabs";
   const inputs = peers.map(source => {
     const label = document.createElement("label");
     const input = document.createElement("input"); input.type = "checkbox";
-    const detail = document.createElement("span"); detail.textContent = source.title ? `${source.title} — ${source.url}` : source.url;
+    const detail = comparisonTabDetails(source, tabLabels.marker(source.tab));
+    input.addEventListener("focus", () => {
+      if (input.matches(":focus-visible")) label.scrollIntoView?.({ block: "nearest" });
+    });
     label.append(input, detail); choices.append(label);
     return { input, source };
   });
@@ -71,12 +80,11 @@ export function createBrowserCompare({
   const preview = document.createElement("div"); preview.className = "browser-compare-preview";
   const toolbar = document.createElement("div"); toolbar.className = "ui-toolbar";
   const read = document.createElement("button"); read.type = "button"; read.className = "ui-button ui-button--secondary";
-  read.textContent = t("Read selected tabs");
+  setLabel(read, "Read selected tabs");
   const draft = document.createElement("button"); draft.type = "button"; draft.className = "ui-button ui-button--primary";
-  draft.textContent = t(opensChat ? "Open Chat and prepare comparison draft" : "Prepare comparison draft");
+  setLabel(draft, opensChat ? "Open Chat and prepare comparison draft" : "Prepare comparison draft");
   const cancel = document.createElement("button"); cancel.type = "button"; cancel.className = "ui-button ui-button--secondary";
-  cancel.textContent = t("Cancel comparison");
-  cancel.dataset.i18nText = "Cancel comparison";
+  setLabel(cancel, "Cancel comparison");
   toolbar.append(read);
   if (direct) toolbar.append(direct.button);
   if (prepare) toolbar.append(draft);
@@ -86,7 +94,7 @@ export function createBrowserCompare({
   panel.append(status, preview);
   const selectionOnlyTabs = new Set();
   if (selectionScope?.checked) selectionOnlyTabs.add(capture.tab);
-  let review, watchedSources, reviewed = null;
+  let watchedSources, reviewed = null;
   // Both views refer to the same capture. Peers keep their own scope across reads.
   selectionScope?.addEventListener("change", () => {
     if (selectionScope.checked === selectionOnlyTabs.has(capture.tab)) return;
@@ -118,11 +126,13 @@ export function createBrowserCompare({
     update();
   }
   function checkSources() {
+    tabLabels.refresh();
+    review?.refreshLanguage();
     if (!watchedSources || sourcesCurrent(watchedSources)) return true;
     const focused = document.activeElement;
     const restore = preview.contains(focused) || [draft, direct?.button, cancel].includes(focused);
     clearReview();
-    status.textContent = t("A selected tab changed. Reopen the page preview and try again.");
+    setLabel(status, "A selected tab changed. Reopen the page preview and try again.");
     if (pending) finish(pending);
     if (restore && !panel.hidden && isOpen()) read.focus();
     return false;
@@ -152,15 +162,20 @@ export function createBrowserCompare({
     pending = job;
     setBusy(true);
     update();
-    status.textContent = t(message);
+    setLabel(status, message);
     cancel.focus();
     try { await operation(current); }
-    catch (error) { if (current() && isOpen()) status.textContent = t(String(error?.message ?? error)); }
+    catch (error) {
+      if (current() && isOpen()) {
+        delete status.dataset.i18nText;
+        status.textContent = t(String(error?.message ?? error));
+      }
+    }
     finally { finish(job); }
   }
   function cancelWork() {
     if (!pending || !isOpen()) return;
-    status.textContent = t("Comparison cancelled. Your selections are kept.");
+    setLabel(status, "Comparison cancelled. Your selections are kept.");
     finish(pending);
   }
   cancel.addEventListener("click", cancelWork);
@@ -171,7 +186,7 @@ export function createBrowserCompare({
   });
   for (const { input } of inputs) input.addEventListener("change", () => {
     if (pending) return;
-    status.textContent = "";
+    setLabel(status, "");
     clearReview();
   });
   read.addEventListener("click", () => {
@@ -188,9 +203,10 @@ export function createBrowserCompare({
         sources[index + 1] = comparisonSource(page);
         if (!checkSources()) return;
       }
-      review = showBrowserComparisonEvidence(preview, sources, selectionOnlyTabs, Boolean(direct), refreshReview);
+      review = showBrowserComparisonEvidence(preview, sources, selectionOnlyTabs, Boolean(direct), refreshReview, tabLabels.marker);
+      tabLabels.refresh();
       refreshReview();
-      status.textContent = t(direct ? "Review the excerpts before sending." : "Review the sources, then prepare an unsent draft.");
+      setLabel(status, direct ? "Review the excerpts before sending." : "Review the sources, then prepare an unsent draft.");
     });
   });
   draft.addEventListener("click", () => {

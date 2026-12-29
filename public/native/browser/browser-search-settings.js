@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl } from "./browser-control-labels.js";
 import { formatBrowserSearchTemplate, searchProviders } from "./browser-address.js";
 import { createPreferenceNotice } from "./browser-preference-notice.js";
 
@@ -25,7 +26,7 @@ function createCustomSearch({ save, report, clearError }) {
   hint.textContent = t(hint.dataset.i18nText);
   const preview = document.createElement("output");
   preview.dir = "ltr";
-  preview.setAttribute("aria-label", t("Search address preview"));
+  labelControl(preview, "Search address preview", "aria-label");
   const actions = document.createElement("div");
   actions.className = "ui-toolbar";
   const button = text => {
@@ -125,15 +126,17 @@ export function createBrowserSearchSettings({ save, saveTemplate, report, clearE
   const element = document.createElement("div");
   element.className = "browser-search-preferences";
   const label = document.createElement("label");
-  label.textContent = t("Search engine");
+  const caption = document.createElement("span");
+  labelControl(caption, "Search engine", "text");
   const select = document.createElement("select");
   select.className = "ui-select browser-search-engine";
-  select.setAttribute("aria-label", t("Search engine"));
+  labelControl(select, "Search engine", "aria-label");
   select.disabled = true;
   for (const [id, name] of searchProviders) {
     const option = document.createElement("option");
     option.value = id;
-    option.textContent = name === "Baidu" ? t("Baidu") : name;
+    if (name === "Baidu") labelControl(option, name, "text");
+    else option.textContent = name;
     select.append(option);
   }
   let current = "bing";
@@ -159,7 +162,7 @@ export function createBrowserSearchSettings({ save, saveTemplate, report, clearE
       }
     }
   });
-  label.append(select);
+  label.append(caption, select);
   element.append(label, notice.element);
   const custom = saveTemplate ? createCustomSearch({ save: saveTemplate, report, clearError }) : null;
   if (custom) element.append(custom.element);

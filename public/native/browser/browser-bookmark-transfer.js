@@ -189,6 +189,7 @@ export function createBookmarkTransfer({ invoke, getLibrary, save, isOpen, run, 
     }
     for (const { id, title } of folderOptions(library.folders)) {
       const label = document.createElement("label");
+      label.setAttribute("translate", "no");
       label.className = "browser-bookmark-skip";
       const input = document.createElement("input");
       input.type = "checkbox";

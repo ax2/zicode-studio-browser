@@ -17,6 +17,20 @@ export function groupBrowserTabs(tabs) {
   return [...tabs.filter(tab => tab.pinned), ...blocks.flat()];
 }
 
+export function insertReopenedTab(tabs, tab, index) {
+  // The closed entry keeps its old name for search. Its live group may have been renamed.
+  const groupId = tab.group?.id;
+  const first = groupId ? tabs.findIndex(item => item.group?.id === groupId) : -1;
+  const restored = [...tabs];
+  if (first < 0) {
+    restored.splice(index, 0, tab);
+  } else {
+    // The first member anchors the block. Later positions fold into the group automatically.
+    restored.splice(Math.max(first, index), 0, { ...tab, group: tabs[first].group });
+  }
+  return groupBrowserTabs(restored);
+}
+
 export function setBrowserTabGroup(tabs, id, group) {
   const tab = tabs.find(item => item.id === id);
   if (!tab || tab.pinned || tab.popupOpener) return tabs;
@@ -130,12 +144,15 @@ export function setupBrowserTabOrdering(host, { onMove, onFinish }) {
     event.preventDefault(); event.stopPropagation();
     onMove({ id: row.dataset.browserTabId, step: event.key === forward ? 1 : -1 });
   });
+  function describe(title) {
+    title.setAttribute("aria-description", t(vertical() ? "Drag to reorder. When focused, Alt+Shift+Up or Down moves this tab." : "Drag to reorder. When focused, Alt+Shift+Left or Right moves this tab."));
+  }
   return {
-    get dragging() { return source !== null; }, cancel,
+    get dragging() { return source !== null; }, cancel, describe,
     decorate(row, title, id) {
       row.dataset.browserTabId = id; title.draggable = true;
       title.setAttribute("aria-keyshortcuts", vertical() ? "Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : "Alt+Shift+ArrowLeft Alt+Shift+ArrowRight");
-      title.setAttribute("aria-description", t(vertical() ? "Drag to reorder. When focused, Alt+Shift+Up or Down moves this tab." : "Drag to reorder. When focused, Alt+Shift+Left or Right moves this tab."));
+      describe(title);
     },
   };
 }

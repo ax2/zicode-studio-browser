@@ -52,6 +52,47 @@ it("restores the latest closed tab at its original position and disables empty h
   const menu = h.root.querySelector(".browser-options"); menu.open = true; menu.dispatchEvent(new Event("toggle"));
   expect(h.root.querySelector(".browser-reopen").disabled).toBe(true);
 });
+it("rejoins the renamed group by ID when reopening its latest closed member", async () => {
+  const group = { id: crypto.randomUUID(), name: "Current" };
+  const other = { id: crypto.randomUUID(), name: "Old" };
+  const closed = { ...tab(2), group: { id: group.id, name: "Old" }, muted: true, zoom: 1.25 };
+  const sibling = { ...tab(3), group };
+  const unrelated = { ...tab(1), group: other };
+  const h = await mount({ tabs: [unrelated, sibling], closedTabs: [{ tab: closed, index: 1 }] });
+  await h.reopen();
+  await waitFor(() => expect(h.saved().activeTab).toBe(closed.id));
+  expect(h.saved().tabs).toEqual([unrelated, { ...closed, group }, sibling]);
+  expect(h.saved().closedTabs).toEqual([]);
+  expect(closed.group.name).toBe("Old");
+});
+
+it.each([[0, 2], [2, 2], [3, 3], [4, 4], [12, 4]])(
+  "keeps live tabs in order when restoring a group member from index %i to %i", async (index, position) => {
+    const group = { id: crypto.randomUUID(), name: "Guides" };
+    const closed = { ...tab(6), group: { id: group.id, name: "Before" } };
+    const other = { ...tab(2), group: { id: crypto.randomUUID(), name: group.name } };
+    const tabs = [{ ...tab(1), pinned: true }, other, { ...tab(3), group }, { ...tab(4), group }, tab(5)];
+    const retained = { tab: tab(7), index: 1 };
+    const h = await mount({ tabs, closedTabs: [retained, { tab: closed, index }] });
+    await h.reopen();
+    await waitFor(() => expect(h.saved().activeTab).toBe(closed.id));
+    const expected = [...tabs];
+    expected.splice(position, 0, { ...closed, group });
+    expect(h.saved().tabs).toEqual(expected);
+    expect(h.saved().closedTabs).toEqual([retained]);
+    expect(closed.group.name).toBe("Before");
+  },
+);
+
+it("keeps a vanished group's identity separate from a new group with its old name", async () => {
+  const first = { ...tab(1), group: { id: crypto.randomUUID(), name: "Notes" } };
+  const closed = { ...tab(2), group: { id: crypto.randomUUID(), name: "Notes" } };
+  const h = await mount({ tabs: [first], closedTabs: [{ tab: closed, index: 9 }] });
+  await h.reopen();
+  await waitFor(() => expect(h.saved().activeTab).toBe(closed.id));
+  expect(h.saved().tabs).toEqual([first, closed]);
+});
+
 it("keeps recovery available after a failed save, closes its candidate view and permits retry", async () => {
   let reject = true; const h = await mount({ reject: () => reject }); await h.reopen();
   await waitFor(() => expect(h.root.querySelector('[role="status"]').textContent).toContain("Test storage unavailable"));
@@ -219,6 +260,33 @@ it("restores only the chosen older same-title tab and retains the rest after res
   expect([...restored.querySelectorAll(".browser-tab-search-result")].map(node => node.title)).toEqual([tab(5).url, tab(4).url]);
   restored.close();
 });
+it("searches by the historical name and uses the live name only for the selected restore", async () => {
+  const group = { id: crypto.randomUUID(), name: "Renamed" };
+  const live = { ...tab(3), group };
+  const old = { ...tab(2), group: { id: group.id, name: "Research" } };
+  const recent = { tab: { ...tab(4), group: { id: group.id, name: "Draft" } }, index: 2 };
+  const closedTabs = [{ tab: old, index: 0 }, recent];
+  let fail = true;
+  const h = await mount({ tabs: [live], closedTabs, reject: () => fail });
+  const dialog = await searchClosed(h.root);
+  const input = dialog.querySelector("input");
+  input.value = "Research";
+  input.dispatchEvent(new Event("input"));
+  const result = dialog.querySelector(".browser-tab-search-result");
+  expect(result.title).toBe(old.url);
+  result.click();
+  await waitFor(() => expect(dialog.querySelector('[role="status"]').textContent).toContain("Test storage unavailable"));
+  expect(h.saved().tabs).toEqual([live]);
+  expect(h.saved().closedTabs).toEqual(closedTabs);
+  expect(result.textContent).toContain("Research");
+  fail = false;
+  result.click();
+  await waitFor(() => expect(dialog.open).toBe(false));
+  expect(h.saved().tabs).toEqual([{ ...old, group }, live]);
+  expect(h.saved().activeTab).toBe(old.id);
+  expect(h.saved().closedTabs).toEqual([recent]);
+});
+
 it("preserves the chosen closed tab and search results for retry on failed persistence", async () => {
   let fail = true;
   const h = await mount({ closedTabs: closedEntries(), reject: () => fail });
