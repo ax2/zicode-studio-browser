@@ -1,4 +1,5 @@
 import { bindSampleSelection } from "./sample-selection.js";
+import { workspaceChinese } from "./workspace-language.js";
 
 // The rendered page and the isolated host read the same fixed examples, never the shell DOM.
 export function sampleLinks(zh) {
@@ -27,13 +28,14 @@ export function sampleText(url, zh) {
   }
 }
 
-export function selectableSample(text, range, zh) {
+export function selectableSample(text, range, documentChinese) {
+  let zh = documentChinese;
   const section = document.createElement("section");
   section.className = "demo-sample";
   const field = document.createElement("textarea");
   field.readOnly = true;
   field.rows = 4;
-  field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
+  field.lang = documentChinese ? "zh-CN" : "en";
   field.value = text;
   field.setSelectionRange(range.start, range.end, range.direction);
   const countCharacters = bindSampleSelection(field, remember);
@@ -60,21 +62,27 @@ export function selectableSample(text, range, zh) {
   toggle.onclick = () => {
     const clear = range.start !== range.end;
     field.focus();
-    field.setSelectionRange(0, clear ? 0 : text.indexOf(zh ? "。" : ".") + 1);
+    field.setSelectionRange(0, clear ? 0 : text.indexOf(documentChinese ? "。" : ".") + 1);
     remember();
   };
-  update();
+  section.setInterfaceLanguage = chinese => {
+    zh = chinese;
+    field.setAttribute("aria-label", zh ? "示例正文" : "Sample text");
+    update();
+  };
+  section.setInterfaceLanguage(zh);
   controls.append(status, toggle);
   section.append(field, controls);
   return section;
 }
 
-export function offlineDrafts(zh) {
+export function offlineDrafts(fixedLanguage) {
   // No workspace, Notes access, model gateway or Chat connection in either development mode.
   const target = { sessionId: "offline-preview" };
   return {
     getTarget: () => target,
     onPrepareDraft({ prompt, isCurrent }) {
+      const zh = fixedLanguage ?? workspaceChinese();
       if (!isCurrent()) throw Error(zh ? "网页已变化，请重新读取。" : "Page changed. Read it again.");
       const dialog = document.createElement("dialog");
       dialog.className = "demo-draft";
