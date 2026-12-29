@@ -54,7 +54,7 @@ it("retains keyboard access on a failed save", async () => {
   h.pending.reject(Error("Save failed"));
   await h.ready();
   expect(document.activeElement).toBe(source);
-  expect(getByRole(h.controls.element, "status").textContent).toBe("Save failed");
+  expect(getByRole(h.controls.element, "status").textContent).toBe(t("Save failed"));
 });
 
 it.each(["escape", "moved", "outside", "tab", "refresh", "pdf"])("does not reclaim focus after %s", async mode => {
