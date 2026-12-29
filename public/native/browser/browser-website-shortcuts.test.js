@@ -1,10 +1,11 @@
 import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { afterEach, expect, it, vi } from "vitest";
-import { t } from "../../i18n.js";
+import { getLocale, setLocale, t } from "../../i18n.js";
 import { createBrowserNewTabShortcuts } from "./browser-new-tab-shortcuts.js";
 import { createBrowserOptions } from "./browser-options.js";
 
-afterEach(() => document.body.replaceChildren());
+const originalLocale = getLocale();
+afterEach(() => { document.body.replaceChildren(); setLocale(originalLocale); });
 
 const site = (i, path = String(i)) => ({
   id: String(i), title: `Site ${i}`, shortcut: true,
@@ -42,6 +43,27 @@ const ready = async (host, selector) => {
   await waitFor(() => expect(buttons().length).toBeGreaterThan(0));
   return buttons;
 };
+
+it("changes shortcut controls in place without translating a bookmark title or changing the search", async () => {
+  setLocale("zh-CN");
+  const named = { ...first, title: "Bookmarks" };
+  const { host, open } = newTabWith([named, ...items.slice(1)]);
+  const buttons = await ready(host, ".browser-shortcut-link");
+  const search = host.querySelector(".browser-shortcut-search");
+  fireEvent.input(search, { target: { value: "Book" } });
+  const match = buttons()[0];
+  for (const locale of ["en", "zh-CN"]) {
+    setLocale(locale);
+    expect(search.placeholder).toBe(t("Search website shortcuts"));
+    expect(search.value).toBe("Book");
+    expect(buttons()).toEqual([match]);
+    expect(match.querySelector("strong").textContent).toBe("Bookmarks");
+    expect(byName(host, "Next shortcuts").disabled).toBe(true);
+    expect(host.querySelector(".browser-shortcut-empty").textContent).toBe(t("No matching website shortcuts"));
+  }
+  match.click();
+  expect(open).toHaveBeenCalledWith(named, "blank");
+});
 
 for (const [scope, create, selector, limit] of [
   ["menu", menuWith, ".browser-site-shortcut", 6],
