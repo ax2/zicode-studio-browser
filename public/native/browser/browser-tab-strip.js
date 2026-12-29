@@ -1,4 +1,22 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl } from "./browser-control-labels.js";
+
+// A page or group name may itself be a translation key. Translate only the
+// actions around it, in place, to preserve roving focus and drag state.
+export function labelBrowserTab(row, tab) {
+  const name = tab.title || tab.url;
+  if (tab.pinned) row.querySelector('[role="tab"]').setAttribute("aria-label", `${name} (${t("Pinned tab")})`);
+  const exit = row.querySelector(".browser-tab-close");
+  if (exit) {
+    exit.setAttribute("aria-label", `${t("Close tab")}: ${name}`);
+    exit.title = `${t("Close tab")} (Ctrl+W)`;
+  }
+  const unmute = row.querySelector(".browser-tab-unmute");
+  if (unmute) {
+    unmute.title = t("Unmute tab");
+    unmute.setAttribute("aria-label", `${unmute.title}: ${name}`);
+  }
+}
 
 // The tablist remains scrollable for dragging, touch and keyboard focus, while
 // explicit arrows replace its scrollbar. Resize does not steal page focus.
@@ -8,7 +26,8 @@ export function createBrowserTabStrip(host, newTab) {
   const arrow = (direction, label) => {
     const button = document.createElement("button"); button.type = "button";
     button.className = "ui-icon-button ui-icon-button--xs ui-icon-button--ghost browser-tabs-arrow";
-    button.setAttribute("aria-label", t(label)); button.title = t(label); button.hidden = true;
+    labelControl(button, label, "aria-label", "title");
+    button.hidden = true;
     button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="${direction < 0 ? "m15 6-6 6 6 6" : "m9 6 6 6-6 6"}"/></svg>`;
     button.addEventListener("click", () => page(direction));
     return button;
@@ -124,5 +143,13 @@ export function createBrowserTabStrip(host, newTab) {
   }
   host.addEventListener("scroll", updateEdges, { passive: true });
   const resize = new ResizeObserver(() => refresh(true)); resize.observe(element);
-  return { element, refresh, focusedControl, focusTab };
+  function refreshLanguage(tabs, ordering) {
+    const byId = new Map(tabs.map(tab => [tab.id, tab]));
+    for (const row of host.children) {
+      const tab = byId.get(row.dataset.browserTabId);
+      if (tab) labelBrowserTab(row, tab);
+      ordering.describe(row.querySelector(title));
+    }
+  }
+  return { element, refresh, refreshLanguage, focusedControl, focusTab };
 }

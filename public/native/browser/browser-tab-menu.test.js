@@ -59,6 +59,28 @@ it("matches displayed translated characters, leaves unmatched keys and space to 
   }
 });
 
+it("reveals the focused action in short menus and starts at the top on reopen", () => {
+  const { menu, items, tab, actions } = setup();
+  Object.defineProperties(menu, { scrollHeight: { value: 240 }, clientHeight: { value: 105 } });
+  const revealed = [];
+  for (const item of items) {
+    item.scrollIntoView = options => {
+      expect(options.block).toBe("nearest");
+      expect(document.activeElement).toBe(item);
+      revealed.push(item);
+    };
+  }
+  for (const key of ["End", "ArrowDown", "ArrowUp", "Home", "c", "c"]) fireEvent.keyDown(menu, { key });
+  expect(revealed).toEqual([items[4], items[0], items[4], items[0], items[1], items[3]]);
+  for (const action of actions) expect(action.action).not.toHaveBeenCalled();
+  menu.scrollTop = 80;
+  fireEvent.keyDown(menu, { key: "Escape" });
+  expect(document.activeElement).toBe(tab);
+  fireEvent.contextMenu(tab);
+  expect(menu.scrollTop).toBe(0);
+  expect(document.activeElement).toBe(menu.querySelector("button"));
+});
+
 it("does not intercept composition or command modifiers while a menu item is focused", () => {
   const { menu, items } = setup();
   for (const options of [{ isComposing: true }, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) {

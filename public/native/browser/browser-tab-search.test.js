@@ -20,6 +20,44 @@ function mockDialog() {
   } });
 }
 
+it.each([false, true])("reveals the focused match on resize without selecting or stealing focus (closed: %s)", closed => {
+  mockDialog();
+  const observe = vi.fn(), disconnect = vi.fn(), onSelect = vi.fn();
+  let resize;
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback) { resize = callback; }
+    observe = observe;
+    disconnect = disconnect;
+  });
+  try {
+    const dialog = showBrowserTabSearch({
+      closed, onSelect, onClose: vi.fn(), getActive: () => "a", getIcon: () => undefined,
+      getTabs: () => ["a", "b"].map(id => ({ id, title: "Docs", url: `https://docs.example/${id}` })),
+    });
+    const input = getByRole(dialog, "searchbox");
+    const results = dialog.querySelector(".browser-tab-search-results");
+    expect(observe).toHaveBeenCalledWith(results);
+    const [first, last] = results.children;
+    first.scrollIntoView = vi.fn();
+    last.scrollIntoView = vi.fn();
+    last.focus();
+    resize();
+    expect(last.scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "nearest", inline: "nearest" });
+    expect(document.activeElement).toBe(last);
+    input.focus();
+    fireEvent.input(input, { target: { value: "missing" } });
+    resize();
+    expect(document.activeElement).toBe(input);
+    expect(first.scrollIntoView).not.toHaveBeenCalled();
+    expect(last.scrollIntoView).toHaveBeenCalledTimes(1);
+    dialog.close();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+    expect(onSelect).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("filters across title and address and switches by the exact tab identity", async () => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined), onClose = vi.fn();

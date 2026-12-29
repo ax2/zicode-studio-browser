@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl, setShortcutTitle } from "./browser-control-labels.js";
 export const zoomSteps = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 export function nextPageZoom(current, direction) {
   return direction > 0 ? zoomSteps.find(value => value > current + 0.001) ?? 5 : [...zoomSteps].reverse().find(value => value < current - 0.001) ?? 0.25;
@@ -20,16 +21,23 @@ export async function persistBrowserPageSetting({ after, rollback, write, persis
 }
 export function createBrowserPageControls({ getTab, read, change, isPdf = () => false }) {
   let current = null, generation = 0, busy = false;
-  const group = document.createElement("fieldset");group.className = "browser-page-controls";group.setAttribute("aria-label", t("Page controls"));
+  const group = document.createElement("fieldset");group.className = "browser-page-controls";
+  labelControl(group, "Page controls", "aria-label");
   const row = document.createElement("div");row.className = "browser-zoom-row hidden";row.hidden = true;
-  const label = document.createElement("span");label.textContent = t("Page zoom");
+  const label = document.createElement("span");
+  labelControl(label, "Page zoom", "text");
   const message = document.createElement("p");message.className = "browser-page-controls-status";message.setAttribute("role", "status");
   const pdfHelp = document.createElement("p");
   pdfHelp.dataset.i18nText = "Use the PDF toolbar for zoom.";
   pdfHelp.textContent = t("Use the PDF toolbar for zoom.");
   pdfHelp.hidden = true;
-  const button = (text, name, action) => {
-    const button = document.createElement("button");button.type = "button";button.className = "ui-button ui-button--secondary";button.textContent = text;button.title = t(name);button.setAttribute("aria-label", t(name));
+  const button = (text, name, action, keys) => {
+    const button = document.createElement("button");button.type = "button";button.className = "ui-button ui-button--secondary";
+    if (keys) {
+      button.textContent = text;
+      labelControl(button, name, "aria-label");
+      setShortcutTitle(button, name, keys);
+    } else labelControl(button, name, "text", "title", "aria-label");
     button.addEventListener("click", () => void run(button, action));return button;
   };
   async function run(source, action) {
@@ -52,13 +60,10 @@ export function createBrowserPageControls({ getTab, read, change, isPdf = () => 
       }
     }
   }
-  const smaller = button("−", "Zoom out", tab => ({ kind: "zoom", value: nextPageZoom(tab.zoom, -1) }));
-  const reset = button("100%", "Reset page zoom", () => ({ kind: "zoom", value: 1 }));
-  const larger = button("+", "Zoom in", tab => ({ kind: "zoom", value: nextPageZoom(tab.zoom, 1) }));
-  smaller.title += " (Ctrl+−)";
-  reset.title += " (Ctrl+0)";
-  larger.title += " (Ctrl++)";
-  const mute = button(t("Mute tab"), "Mute tab", tab => ({ kind: "muted", value: !tab.muted }));
+  const smaller = button("−", "Zoom out", tab => ({ kind: "zoom", value: nextPageZoom(tab.zoom, -1) }), "Ctrl+−");
+  const reset = button("100%", "Reset page zoom", () => ({ kind: "zoom", value: 1 }), "Ctrl+0");
+  const larger = button("+", "Zoom in", tab => ({ kind: "zoom", value: nextPageZoom(tab.zoom, 1) }), "Ctrl++");
+  const mute = button(null, "Mute tab", tab => ({ kind: "muted", value: !tab.muted }));
   function showPageType(pdf, ready) {
     pdfHelp.hidden = !pdf;
     row.hidden = pdf || !ready;
@@ -75,7 +80,8 @@ export function createBrowserPageControls({ getTab, read, change, isPdf = () => 
       current = { id: tab.id, ...settings };
       showPageType(isPdf(tab.id) || settings.pdfDocument === true, true);
       reset.textContent = `${Math.round(settings.zoom * 100)}%`;smaller.disabled = settings.zoom <= 0.25;larger.disabled = settings.zoom >= 5;
-      mute.textContent = t(settings.muted ? "Unmute tab" : "Mute tab");mute.title = mute.textContent;mute.setAttribute("aria-label", mute.textContent);group.disabled = busy;
+      labelControl(mute, settings.muted ? "Unmute tab" : "Mute tab", "text", "title", "aria-label");
+      group.disabled = busy;
     } catch (error) { if (request === generation) message.textContent = t(String(error?.message ?? error)); }
   }
   row.append(label, smaller, reset, larger);group.append(row, pdfHelp, mute, message);group.disabled = true;

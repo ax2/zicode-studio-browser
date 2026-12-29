@@ -25,3 +25,6 @@ target/
 /public/ui/localized-copy-label.js
 /public/ui/markdown-literals.js
 /public/ui/markdown.js
+
+/sdk/standalone-settings.ts
+/sdk/standalone-settings-server.js

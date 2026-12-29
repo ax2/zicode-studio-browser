@@ -1,21 +1,24 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl } from "./browser-control-labels.js";
 
 export function createBrowserUserAgentSettings(control) {
   const details = document.createElement("details");
   details.className = "browser-user-agent";
   const title = document.createElement("summary");
-  title.textContent = t("User-Agent for new tabs");
+  const name = "User-Agent for new tabs";
+  labelControl(title, name, "text");
   const fields = document.createElement("div"); fields.className = "browser-user-agent-fields";
   const input = document.createElement("input");
   input.className = "ui-input"; input.maxLength = 512; input.spellcheck = false;
-  input.setAttribute("aria-label", title.textContent);
+  labelControl(input, name, "aria-label");
   const hint = document.createElement("small");
-  hint.textContent = t("Uses the engine default when empty. Reopen existing tabs to use the new setting.");
+  labelControl(hint, "Uses the engine default when empty. Reopen existing tabs to use the new setting.", "text");
   const status = document.createElement("span"); status.setAttribute("role", "status");
   const save = document.createElement("button"), reset = document.createElement("button");
   save.type = reset.type = "button";
   for (const button of [save, reset]) button.className = "ui-button ui-button--secondary";
-  save.textContent = t("Save"); reset.textContent = t("Restore default User-Agent");
+  labelControl(save, "Save", "text");
+  labelControl(reset, "Restore default User-Agent", "text");
   let busy = false;
   let loaded = false;
   let savedUserAgent = "";
