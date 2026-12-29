@@ -1229,6 +1229,44 @@ it.each([
   expect(modelRequests(modelGateway)).toHaveLength(0);
 });
 
+it.each(["before reading", "while reading"])("rejects a same-address peer replacement %s even without a navigation start", async phase => {
+  const handoff = vi.fn(), modelGateway = comparisonGateway();
+  const pending = Promise.withResolvers();
+  let revision = 1;
+  const { panel, readTabs, emit } = await openControlledComparison({
+    handoff, modelGateway, target: browserComparisonSession,
+    capturePage: async source => {
+      if (source.tab !== "chosen") return source;
+      await pending.promise;
+      return { ...source, documentRevision: revision };
+    },
+  });
+  const read = panel.getByRole("button", { name: "Read selected tabs" });
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  const send = panel.getByRole("button", { name: "Send reviewed tabs and compare" });
+  if (phase === "while reading") {
+    read.click();
+    await waitFor(() => expect(readTabs()).toEqual(["source", "chosen"]));
+  }
+  revision++;
+  emit({ kind: "navigationFinished", tab: "chosen", success: true, documentRevision: revision });
+  if (phase === "before reading") read.click();
+  pending.resolve();
+  await waitFor(() => expect(read.disabled).toBe(false));
+  expect(panel.getByRole("status").textContent).toContain("A selected tab changed");
+  if (phase === "before reading") expect(readTabs()).toEqual(["source"]);
+  expect(panel.queryAllByRole("textbox", { name: "Comparison source text" })).toHaveLength(0);
+  expect(draft.disabled && send.disabled).toBe(true);
+  const chosen = panel.getByRole("checkbox", { name: /^Chosen page/ });
+  expect(chosen.checked).toBe(true);
+  chosen.click();
+  panel.getByRole("checkbox", { name: /^Extra page/ }).click();
+  read.click();
+  await waitFor(() => expect(draft.disabled || send.disabled).toBe(false));
+  expect(handoff).not.toHaveBeenCalled();
+  expect(modelRequests(modelGateway)).toHaveLength(0);
+});
+
 it("drops a comparison read immediately when an earlier tab reloads while the last tab is pending", async () => {
   const handoff = vi.fn(), modelGateway = comparisonGateway();
   const delayed = Promise.withResolvers();

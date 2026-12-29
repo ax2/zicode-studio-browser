@@ -1857,6 +1857,7 @@ export function setupBrowserApp(options = {}) {
     const peers = tabs.filter(peer => peer.id !== tab.id && pageAvailable(peer.id) &&
       /^https?:/.test(peer.url) && !navigationStates.has(peer.id)).map(peer => ({
       tab: peer.id, url: peer.url, title: peer.title, version: pageVersions.get(peer.id),
+      documentRevision: documentRevisions.get(peer.id),
     }));
     const sourceIsCurrent = source => isCurrent() && source &&
       pageAvailable(source.tab) && !navigationStates.has(source.tab) &&
