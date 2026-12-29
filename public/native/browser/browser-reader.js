@@ -42,7 +42,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   const close = button("Close", t("Close"), closeReader);
   close.dataset.i18nText = "Close";
   const back = button("Back to reading position", "←", returnToReadingPosition);
-  const positions = [];
+  let positions = [];
   back.hidden = true;
   function paintSize() {
     dialog.dataset.readerSize = String(size);
@@ -158,17 +158,42 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   message.setAttribute("role", "status");
   message.hidden = true;
   let openingLink = false;
-  function snapshot(link) {
+  function linkPosition(index) {
+    const control = linkControls[index];
+    const offset = control.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    return { index, href: control.title, text: control.textContent, scrollTop: scroll.scrollTop, offset };
+  }
+  function sameLink(saved) {
+    const control = linkControls[saved.index];
+    return control && control.title === saved.href && control.textContent === saved.text;
+  }
+  function snapshot(index) {
     rememberBeforeClose();
-    return { scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(), link };
+    // A new reader will render fresh controls. Keep only data for the current document.
+    return {
+      scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(),
+      source: page.url, link: linkPosition(index), trail: positions.slice(),
+    };
   }
   function returnToReadingPosition() {
     const previous = positions.pop();
-    if (!previous) return;
-    scroll.scrollTop = previous.scrollTop;
-    previous.control.focus({ preventScroll: true });
-    rememberReflowPosition();
+    if (previous) restoreLink(previous);
+  }
+  function restoreLink(previous) {
     back.hidden = !positions.length;
+    const { index, offset } = previous;
+    const control = linkControls[index];
+    const { top, height } = control.getBoundingClientRect();
+    const available = scroll.clientHeight;
+    if (available && height && Number.isFinite(offset)) {
+      // The article may have rewrapped. Keep the source in place, or center it in a shorter viewport.
+      const target = offset >= 0 && offset + height <= available ? offset : Math.max(0, (available - height) / 2);
+      scroll.scrollTop += top - scroll.getBoundingClientRect().top - target;
+    } else {
+      scroll.scrollTop = previous.scrollTop;
+    }
+    control.focus({ preventScroll: true });
+    rememberReflowPosition();
   }
   function localTarget(destination) {
     if (!destination.hash) return;
@@ -185,7 +210,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     let target;
     try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
     if (target) {
-      positions.push({ scrollTop: scroll.scrollTop, control });
+      positions.push(linkPosition(index));
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
@@ -193,14 +218,20 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
       rememberReflowPosition();
       return;
     }
+    let departure;
     openingLink = true;
     control.setAttribute("aria-disabled", "true");
     try {
-      await onOpenLink(destination.href, snapshot(index));
+      departure = snapshot(index);
+      await onOpenLink(destination.href, departure);
     } catch {
       message.dataset.i18nText = "Could not open the article link.";
       message.textContent = t(message.dataset.i18nText);
       message.hidden = false;
+      // The error shrinks the viewport. Respect focus and scrolling since the request started.
+      if (departure && document.activeElement === control && scroll.scrollTop === departure.scrollTop) {
+        restoreLink(departure.link);
+      }
     } finally {
       openingLink = false;
       control.removeAttribute("aria-disabled");
@@ -299,7 +330,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   } else {
     rememberReflowPosition();
   }
+  if (position.source === page.url && position.link && sameLink(position.link)) {
+    if (position.trail?.every(sameLink)) positions = position.trail.slice();
+    restoreLink(position.link);
+  }
   observer?.observe(scroll);
-  linkControls[position.link]?.focus({ preventScroll: true });
   return { close: closeReader };
 }
