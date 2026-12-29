@@ -22,6 +22,9 @@ const native = withSessionRecovery(nativeRequest, { bar: byId("devbar"), reload:
 setupWorkspaceLanguage({
   link: byId("lang"), mode: byId("mode"), persistent, defaultLocale: studio.locale,
   onChange() {
+    // The SDK chooses the button label when it is mounted.
+    removeSettings();
+    removeSettings = addStudioSettingsButton(byId("devbar"));
     const hint = byId("browser-startup-mode-hint");
     if (hint) hint.textContent = browserHost.startupModeHint;
     const conflict = byId("devbar").querySelector(".demo-session-conflict");
@@ -83,5 +86,5 @@ const app = setupBrowserApp({ ...browserHost, ...offlineDrafts() });
 app.renderContent(byId("app"));
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());
 
-const removeSettings = addStudioSettingsButton(document.querySelector("#devbar"));
-import.meta.hot?.dispose(removeSettings);
+let removeSettings = addStudioSettingsButton(byId("devbar"));
+import.meta.hot?.dispose(() => removeSettings());
