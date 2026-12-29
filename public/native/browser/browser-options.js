@@ -1,4 +1,5 @@
 import { t } from "../studio-browser-sdk.js";
+import { labelControl, setShortcutTitle } from "./browser-control-labels.js";
 
 import { decorateBrowserCommands } from "./browser-menu-icons.js";
 import { createWebsiteShortcutList } from "./browser-website-shortcuts.js";
@@ -38,7 +39,7 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
     const shortcuts = document.createElement("div");
     shortcuts.hidden = true;
     shortcuts.setAttribute("role", "group");
-    shortcuts.setAttribute("aria-label", t("Website shortcuts"));
+    labelControl(shortcuts, "Website shortcuts", "aria-label");
     library.append(shortcuts);
     const add = websiteShortcuts.add && document.createElement("button");
     const available = () => websiteShortcuts.available?.() !== false;
@@ -98,7 +99,8 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
   const restore = document.createElement("button"); restore.type = "button"; restore.className = "ui-button ui-button--secondary browser-reopen";
   restore.textContent = t("Reopen closed tab"); restore.disabled = !canReopen();
   restore.dataset.i18nText = "Reopen closed tab";
-  restore.title = `${t("Restore the latest closed tab. The last 50 are kept after restart.")} (Ctrl+Shift+T)`; restore.setAttribute("aria-keyshortcuts", "Control+Shift+t");
+  setShortcutTitle(restore, "Restore the latest closed tab. The last 50 are kept after restart.", "Ctrl+Shift+T");
+  restore.setAttribute("aria-keyshortcuts", "Control+Shift+t");
   restore.addEventListener("click", () => { menu.open = false; reopen(); });
   menu.addEventListener("toggle", () => { restore.disabled = !canReopen(); });
   if (windows) {
@@ -116,7 +118,7 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
     addWindowButton("Browser profiles", "profiles").classList.add("browser-regular-option");
     addWindowButton("New private window", "private").classList.add("browser-regular-option");
     const privacy=document.createElement("p");privacy.className="browser-private-notice";
-    privacy.textContent=t("Private tabs, browsing history and site data are discarded when this window closes. Files you choose to save are kept.");
+    labelControl(privacy, "Private tabs, browsing history and site data are discarded when this window closes. Files you choose to save are kept.", "text");
     tabs.append(privacy);
     setupRecentBrowserWindows(menu, tabs, {
       available: () => !menu.closest("[data-private-browser]"),
@@ -157,8 +159,8 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
     const refresh = () => {
       const { pinned, enabled, available } = pin.state();
       button.hidden = available === false;
-      button.textContent = t(pinned ? "Unpin tab" : "Pin tab");
-      button.title = !enabled && !pinned ? t("Pin up to four tabs") : "";
+      labelControl(button, pinned ? "Unpin tab" : "Pin tab", "text");
+      labelControl(button, !enabled && !pinned ? "Pin up to four tabs" : "", "title");
       button.disabled = !enabled;
     };
     button.addEventListener("click", () => { menu.open = false; pin.toggle(); });
@@ -174,12 +176,12 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
     button.dataset.i18nText = name;
     if (name === "Search tabs") {
       button.setAttribute("aria-keyshortcuts", "Control+Shift+a");
-      button.title = `${t(name)} (Ctrl+Shift+A)`;
+      setShortcutTitle(button, name, "Ctrl+Shift+A");
     } else if (name === "Downloads") {
       button.setAttribute("aria-keyshortcuts", "Control+j");
     } else if (name === "Browsing history") {
       button.setAttribute("aria-keyshortcuts", "Control+h");
-      button.title = `${t(name)} (Ctrl+H)`;
+      setShortcutTitle(button, name, "Ctrl+H");
     }
     button.addEventListener("click", async () => { await open(); menu.open = false; });
     (name === "Site permissions and storage" ? settings : library).append(button);
@@ -191,7 +193,7 @@ export function createBrowserOptions(startup, selectAll, { reopen = () => {}, ca
     button.className = "ui-button ui-button--secondary";
     button.textContent = t(name);
     button.dataset.i18nText = name;
-    if (action === print) { button.title = `${t(name)} (Ctrl+P)`; button.setAttribute("aria-keyshortcuts", "Control+p"); }
+    if (action === print) { setShortcutTitle(button, name, "Ctrl+P"); button.setAttribute("aria-keyshortcuts", "Control+p"); }
     button.addEventListener("click", () => {
       const returnFocus = action === print && document.activeElement === button;
       menu.open = false;
