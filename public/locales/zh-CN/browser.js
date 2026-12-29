@@ -438,6 +438,7 @@ export default {
   "Current": "当前",
   "Newest first": "最近关闭的在前",
   "Tab actions": "标签页操作",
+  "Tab {number}": "标签页 {number}",
   "Tab group": "标签组",
   "New browser window": "新建浏览器窗口",
   "Browser profiles": "浏览器资料",
