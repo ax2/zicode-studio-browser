@@ -151,7 +151,6 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   article.setAttribute("translate", "no");
   const source = textElement("p", page.url);
   source.className = "browser-reader-source";
-  article.append(page.title ? textElement("h1", page.title) : readerLabel("h1", "Page content"), source);
   const targets = new Map(), linkControls = [];
   const message = textElement("p", "");
   message.className = "browser-reader-link-status";
@@ -260,8 +259,13 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     node.append(document.createTextNode(text.slice(offset)));
     return node;
   }
+  const first = page.blocks[0];
+  const titleBlock = first?.kind === "h1" && first.text === page.title && (first.fragment || first.links?.length) ? first : null;
+  if (titleBlock) article.append(renderBlock("h1", titleBlock), source);
+  else article.append(page.title ? textElement("h1", page.title) : readerLabel("h1", "Page content"), source);
   let list;
   for (const block of page.blocks) {
+    if (block === titleBlock) continue;
     const { kind } = block;
     if (kind === "ordered" || kind === "bullet") {
       const tag = kind === "ordered" ? "ol" : "ul";
