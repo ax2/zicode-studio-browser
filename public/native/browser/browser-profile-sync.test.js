@@ -304,6 +304,59 @@ it.each([true, false])("discards the entire damaged bookmark preview and accepts
   })]);
 });
 
+it("counts shared ancestors once and blocks oversized bookmark transfers before requesting a preview", async () => {
+  const folders = [
+    { id: "root", parentId: null, title: "Root" },
+    { id: "docs", parentId: "root", title: "Docs" },
+    { id: "empty", parentId: "root", title: "Empty" },
+  ];
+  const bookmarks = Array.from({ length: 126 }, (_, i) => ({
+    ...bookmark("link-" + i, "Same address", i), folderId: "docs",
+  }));
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "bookmarkCatalog") return { revision: 6, tree: { folders, bookmarks } };
+    if (kind === "previewBookmarkSend") return {
+      ...senderPreview(profileId, bookmarks),
+      preview: { kind: "sendBookmarks", tree: { folders: folders.slice(0, 2), bookmarks } },
+    };
+  });
+  (await screen.findByRole("button", { name: "Choose bookmarks to send" })).click();
+  const review = await screen.findByRole("button", { name: "Review bookmarks to send" });
+  const group = screen.getByRole("group", { name: "Select bookmarks and folders" });
+  const [root, docs, ...rest] = group.querySelectorAll("input");
+  const empty = rest.pop();
+  const count = () => document.getElementById(review.getAttribute("aria-describedby")).textContent;
+  expect(review.disabled).toBe(true);
+  for (const input of rest) input.click();
+  expect(review.disabled).toBe(false);
+  empty.click();
+  expect(review.disabled).toBe(true);
+  review.click();
+  expect(requests.some(r => r.kind === "previewBookmarkSend")).toBe(false);
+  expect(count()).toContain("129 / 128");
+  expect(count()).toContain("Choose fewer bookmarks for this transfer");
+  setLocale("zh-CN");
+  expect(count()).toContain("含上级文件夹");
+  expect(count()).toContain("129 / 128");
+  empty.click();
+  root.click();
+  docs.click();
+  expect(count()).toContain("128 / 128");
+  expect(review.disabled).toBe(false);
+  expect(rest.every(input => input.checked)).toBe(true);
+  root.click();
+  docs.click();
+  setLocale("en");
+  expect(count()).toContain("128 / 128");
+  review.click();
+  await screen.findByRole("button", { name: "Approve bookmark transfer" });
+  expect(requests.filter(r => r.kind === "previewBookmarkSend")).toEqual([{
+    kind: "previewBookmarkSend", profileId: source, expectedRevision: 6, bookmarkIds: bookmarks.map(item => item.id),
+  }]);
+  expect(requests.some(r => r.kind === "approve")).toBe(false);
+});
+
 it("keeps the sender's selection when a damaged preview omits the parent and cannot be approved", async () => {
   const folder = { id: "folder", title: "Parent", parentId: null };
   const child = { ...bookmark("child", "Chosen guide", 1), folderId: folder.id };

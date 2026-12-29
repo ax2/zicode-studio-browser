@@ -1,8 +1,9 @@
-import { t } from "../studio-browser-sdk.js";
+import { randomId, t } from "../studio-browser-sdk.js";
 import { searchProviders } from "./browser-address.js";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
 
 const labels = { userAgent: "User-Agent", searchEngine: "Search engine", verticalTabs: "Tab layout" };
+const bookmarkTransferLimit = 128;
 const staleReviewMessage = "Browser sync changed; review the operation again";
 const approvals = {
   pair: "Approve pairing",
@@ -314,14 +315,28 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function showBookmarkCatalog(chooser) {
     await discard();
     const { revision: expectedRevision, tree } = await call("bookmarkCatalog");
-    const choose = createBookmarkSyncTree(tree, { selectable: true, onSelection: selected => {
-      reviewBookmarks.disabled = !selected.length;
-    } });
+    const total = node("p");
+    total.id = "bookmark-transfer-count-" + randomId();
+    total.setAttribute("aria-live", "polite");
+    total.setAttribute("aria-atomic", "true");
+    const label = node("span", "Transfer total including parent folders");
+    label.dataset.i18nText = "Transfer total including parent folders";
+    const limitHint = node("span", "Choose fewer bookmarks for this transfer");
+    limitHint.dataset.i18nText = "Choose fewer bookmarks for this transfer";
+    function updateCount(selected) {
+      const count = choose.countWithParents(selected);
+      const over = count > bookmarkTransferLimit;
+      total.replaceChildren(label, ` · ${count} / ${bookmarkTransferLimit}`);
+      if (over) total.append(" · ", limitHint);
+      reviewBookmarks.disabled = !count || over;
+    }
+    const choose = createBookmarkSyncTree(tree, { selectable: true, onSelection: updateCount });
     const reviewBookmarks = button("Review bookmarks to send", () => void run(() => reviewOperation("previewBookmarkSend", {
       expectedRevision, bookmarkIds: choose.selection(),
     }, chooser)));
-    reviewBookmarks.disabled = true;
-    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element,
+    reviewBookmarks.setAttribute("aria-describedby", total.id);
+    updateCount([]);
+    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element, total,
       button("Cancel", () => void run(discard)), reviewBookmarks);
   }
 
