@@ -2,6 +2,7 @@ import { t } from "../studio-browser-sdk.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBrowserTabIcon } from "./browser-tab-icon.js";
 import { createTabMatcher } from "./browser-tab-match.js";
+import { createTabGroupLabel, tabGroupBadge } from "./browser-tab-group-labels.js";
 import { handleTabSearchKey } from "./browser-tab-search-keys.js";
 
 export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, onClose, closed = false }) {
@@ -49,7 +50,8 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
 
   function render() {
     const tabs = getTabs();
-    matches = match(tabs, input.value);
+    const groupLabel = createTabGroupLabel(tabs);
+    matches = match(tabs, input.value, groupLabel);
     results.replaceChildren();
     const count = `${matches.length} / ${tabs.length}`;
     message.textContent = matches.length
@@ -61,10 +63,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
       title.setAttribute("translate", "no");
       const line = element("span", "browser-tab-search-name");
       if (tab.group?.name) {
-        const group = element("bdi", "browser-tab-search-group", tab.group.name);
-        group.setAttribute("translate", "no");
-        group.title = tab.group.name;
-        line.append(group);
+        line.append(tabGroupBadge("browser-tab-search-group", tab.group, groupLabel(tab.group)));
       }
       line.append(title);
       const url = element("span", "browser-tab-search-url", address);

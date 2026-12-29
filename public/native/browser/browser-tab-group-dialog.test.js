@@ -28,6 +28,27 @@ it("keeps user names distinct from translated options when assigning a tab to a 
   await waitFor(() => expect(onSave).toHaveBeenCalledWith(tabs[0].group));
 });
 
+it("selects a distinct group by ID and never copies its display number into the name", async () => {
+  const first = { id: "a", name: "Open" };
+  const second = { id: "b", name: "Open" };
+  const tabs = [{ group: first }, { group: first }, { group: second }];
+  const onSave = vi.fn();
+  const dialog = showBrowserTabGroup({ tab: tabs[0], tabs, onSave, onClose: vi.fn() });
+  translateDocument(dialog);
+  const select = getByRole(dialog, "combobox");
+  const name = getByRole(dialog, "textbox");
+  expect(select.selectedOptions[0].text).toBe("(1/2) Open");
+  expect(name.value).toBe("Open");
+  const target = getByRole(dialog, "option", { name: "(2/2) Open" });
+  fireEvent.change(select, { target: { value: target.value } });
+  expect(name.hidden).toBe(true);
+  expect(onSave).not.toHaveBeenCalled();
+  fireEvent.submit(select.form);
+  await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith({ id: "b", name: "Open" }));
+  expect(first.name).toBe("Open");
+  expect(second.name).toBe("Open");
+});
+
 it("keeps the editor and input after a failed save, and renames the existing identity", async () => {
   const tab = { id: "tab", group: { id: crypto.randomUUID(), name: "Old" } };
   const save = vi.fn().mockRejectedValueOnce(new Error("Write failed")).mockResolvedValueOnce(undefined);

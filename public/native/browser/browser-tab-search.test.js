@@ -134,12 +134,36 @@ it.each([false, true])("keeps group and original position visible after filterin
   expect(rows).toHaveLength(2);
   expect(status.textContent).toContain("2 / 3");
   expect(rows.map(row => row.querySelector(".browser-tab-search-position").textContent)).toEqual(["2", "3"]);
-  expect(rows.map(row => row.querySelector(".browser-tab-search-group").textContent)).toEqual(["Work", "Work"]);
+  expect(rows.map(row => row.querySelector(".browser-tab-search-group").textContent)).toEqual(["Work (1/2)", "Work (2/2)"]);
   expect(rows[0].title).toBe(common.url);
   expect(rows[0].textContent.includes(t("Current"))).toBe(!closed);
   expect(rows[0].hasAttribute("aria-current")).toBe(!closed);
   fireEvent.click(rows[1]);
   await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("third"));
+});
+
+it.each([false, true])("keeps the full-list group number after filtering and selects by tab ID (closed: %s)", async closed => {
+  mockDialog();
+  const onSelect = vi.fn();
+  const tabs = ["old", "old", "new"].map((id, i) => ({
+    id: String(i), title: "Close", group: { id, name: "Open" }, url: `https://docs.example/${i === 2 ? "manual" : "guide"}`,
+  }));
+  const dialog = showBrowserTabSearch({
+    closed, onSelect, onClose: vi.fn(), getActive: () => "2", getIcon: () => undefined, getTabs: () => tabs,
+  });
+  const input = getByRole(dialog, "searchbox");
+  const groups = () => Array.from(dialog.querySelectorAll(".browser-tab-search-group"), el => el.textContent);
+  expect(groups()).toEqual(["Open (1/2)", "Open (1/2)", "Open (2/2)"]);
+  fireEvent.input(input, { target: { value: "manual" } });
+  translateDocument(dialog);
+  expect(groups()).toEqual(["Open (2/2)"]);
+  expect(dialog.querySelector(".browser-tab-search-group").title).toBe("Open (2/2)");
+  fireEvent.input(input, { target: { value: "Open (2/2)" } });
+  expect(groups()).toEqual(["Open (2/2)"]);
+  expect(dialog.querySelector(".browser-tab-search-position").textContent).toBe("3");
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith("2"));
+  expect(tabs.map(tab => tab.group.name)).toEqual(["Open", "Open", "Open"]);
 });
 
 it.each([false, true])("moves the actual focused result by page and to both ends (closed: %s)", async closed => {

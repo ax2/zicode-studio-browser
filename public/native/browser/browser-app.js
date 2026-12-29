@@ -27,6 +27,7 @@ import { createBrowserFind } from "./browser-find.js";
 import { createBrowserPageControls, applyBrowserPageSetting, nextPageZoom, persistBrowserPageSetting } from "./browser-page-controls.js";
 import { browserPinLimit, groupBrowserTabs, insertReopenedTab, moveBrowserTab, setBrowserTabGroup, setupBrowserTabOrdering, toggleBrowserTabPin } from "./browser-tab-order.js";
 import { showBrowserTabGroup } from "./browser-tab-group-dialog.js";
+import { createTabGroupLabel, tabGroupBadge } from "./browser-tab-group-labels.js";
 import { showBrowserProfiles } from "./browser-profiles.js";
 import { showBrowserProfileBackup } from "./browser-profile-backup.js";
 import { showBrowserProfileSync } from "./browser-profile-sync.js";
@@ -756,6 +757,7 @@ export function setupBrowserApp(options = {}) {
     if (!ordering.dragging) {
     const labelBrowserTab = createBrowserTabLabeler(tabs);
     tabsHost.replaceChildren();
+    const groupLabel = createTabGroupLabel(tabs);
     for (const tab of tabs) {
       const item = document.createElement("div"); item.className = "browser-tab";
       item.setAttribute("translate", "no");
@@ -771,11 +773,9 @@ export function setupBrowserApp(options = {}) {
       button.replaceChildren(createBrowserTabIcon(tab.localPdf ? "about:blank" : tab.url, favicons.get(tab.id)), label);
       if (tab.group) {
         item.dataset.tabGroup = tab.group.id;
-        const prefix = document.createElement("span");
-        prefix.className = "browser-tab-group-name";
-        prefix.textContent = tab.group.name;
-        label.prepend(prefix);
-        button.title = `${tab.group.name} · ${tab.title || tab.url}`;
+        const name = groupLabel(tab.group);
+        label.prepend(tabGroupBadge("browser-tab-group-name", tab.group, name));
+        button.title = `${name} · ${tab.title || tab.url}`;
         button.setAttribute("aria-label", button.title);
       }
       const exit = makeButton("×", () => close(tab.id)); exit.className = "ui-icon-button ui-icon-button--xs ui-icon-button--ghost browser-tab-close"; exit.setAttribute("aria-keyshortcuts", "Control+w");
