@@ -263,6 +263,57 @@ it.each([true, false])("localizes all location choices in the Chinese review (re
   ]);
 });
 
+it.each([false, true])("relabels an open bookmark review without changing its decisions or literal paths (restoring=%s)", async restoring => {
+  setLocale("zh-CN");
+  const literal = "Bookmarks root";
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "version", created: 1700000000, count: 3 }] };
+    if (kind === "cancel") return;
+    return {
+      profileId, reviewId: "languages", peerProfileId: peer, peerFingerprint: fingerprint,
+      preview: {
+        kind: "receiveBookmarks", restoring,
+        tree: {
+          folders: [literal, "书签根目录"].map((title, position) => ({ id: "folder-" + position, title, parentId: null, position })),
+          bookmarks: [bookmark("guide", "Open", 2)],
+        },
+        linkChanges: {
+          guide: { kind: "update", titleConflict: true, previousTitle: "Close", title: "Open",
+            destination: { previous: [literal], incoming: [] } },
+        },
+      },
+    };
+  });
+  (await screen.findByRole("button", { name: restoring ? "预览书签版本" : "预览收到的设置" })).click();
+  const location = await screen.findByRole("combobox", { name: "Open · 书签位置" });
+  const title = screen.getByRole("combobox", { name: "Open · 标题" });
+  const link = screen.getByRole("checkbox", { name: /Open https:/ });
+  link.click();
+  fireEvent.change(title, { target: { value: "local" } });
+  location.focus();
+  const described = () => location.getAttribute("aria-describedby").split(" ").map(id => document.getElementById(id).textContent);
+  const before = requests.length;
+  setLocale("en");
+  expect(described()).toEqual(['Local value · "Bookmarks root"', (restoring ? "Saved version" : "Other device") + " · Bookmarks root"]);
+  expect(screen.getByRole("combobox", { name: "Open · Bookmark location" })).toBe(location);
+  expect(screen.getByRole("checkbox", { name: '"Bookmarks root"' })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Review unresolved fields (1)" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: restoring ? "Restore selected bookmarks" : "Approve selected bookmark changes" }).disabled).toBe(true);
+  expect(screen.getByText("Selected profile · Default browser profile")).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Local bookmark versions" }).value).toBe("version");
+  expect(screen.getByRole("option", { name: /3 entries$/ })).toBeTruthy();
+  expect(title.selectedOptions[0].textContent).toBe("Keep local value");
+  expect(document.activeElement).toBe(location);
+  setLocale("zh-CN");
+  expect(described()).toEqual(["本机 · Bookmarks root", t(restoring ? "Saved version" : "Other device") + " · 书签根目录"]);
+  expect(screen.getByRole("combobox", { name: "Open · 书签位置" })).toBe(location);
+  expect(screen.getByRole("checkbox", { name: '"书签根目录"' })).toBeTruthy();
+  expect(title.value).toBe("local");
+  expect(link.checked).toBe(true);
+  expect(location.value).toBe("");
+  expect(requests).toHaveLength(before);
+});
+
 it.each([true, false])("discards the entire damaged bookmark preview and accepts a fresh review (restoring=%s)", async restoring => {
   let count = 0;
   const { screen, requests } = await openSync(({ kind, profileId }) => {
