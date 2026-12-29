@@ -81,7 +81,9 @@ export function showBookmarkOrder({ library, parent, content, save, el, button, 
       row.setAttribute("role", "listitem");
       const details = el("span", "browser-bookmark-details");
       const description = entry.url || t("Folder");
-      details.append(el("span", "browser-bookmark-move-title", entry.title), el("span", "browser-bookmark-url", description));
+      const title = el("span", "browser-bookmark-move-title", entry.title);
+      title.setAttribute("translate", "no");
+      details.append(title, el("span", "browser-bookmark-url", description));
       const controls = el("div", "ui-toolbar");
       const position = el("button", "ui-button ui-button--sm ui-button--secondary browser-bookmark-position", index + 1);
       position.type = "button";
