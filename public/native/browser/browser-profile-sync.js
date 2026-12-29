@@ -84,7 +84,11 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   const target = document.createElement("select");
   target.className = "ui-select";
   target.add(new Option(t("Default browser profile"), profiles.defaultProfileId));
-  for (const { id, name } of profiles.profiles) target.add(new Option(name, id));
+  for (const { id, name } of profiles.profiles) {
+    const option = new Option(name, id);
+    option.setAttribute("translate", "no");
+    target.add(option);
+  }
   target.value = profiles.currentProfileId;
   profileLabel.append(target);
   const content = node("section");
