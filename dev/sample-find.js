@@ -15,15 +15,21 @@ function matches(text, query, caseSensitive) {
 }
 
 export function createSampleFind() {
-  let owner, ranges = [], active = 0;
+  let owner, ranges = [], active = 0, layout;
   function reset() {
     owner = undefined;
     ranges = [];
     active = 0;
   }
-  function present(tab, view) {
-    if (tab && tab !== owner) reset();
-    view?.highlight?.(ranges, active);
+  function present(tab, view, zoom, bounds = layout) {
+    if (!tab) return;
+    if (tab !== owner) reset();
+    // A menu can recreate the view at the same size. Repaint the marks there
+    // without undoing a manual scroll. Zoom and resize can reflow the text.
+    const { width, height } = bounds ?? {};
+    const reflow = layout?.zoom !== zoom || layout?.width !== width || layout?.height !== height;
+    layout = { zoom, width, height };
+    view?.highlight?.(ranges, active, reflow);
   }
   function control(request, activeTab, text, view) {
     const { kind, tab } = request;
@@ -68,7 +74,7 @@ export function createSampleView(field) {
     syncScroll();
   }
   for (const type of ["focus", "blur", "selectionchange", "keyup"]) field.addEventListener(type, paintCaret);
-  function highlight(ranges, active) {
+  function highlight(ranges, active, reveal = true) {
     layer.replaceChildren();
     if (!ranges.length) return paintCaret();
     let offset = 0;
@@ -81,8 +87,9 @@ export function createSampleView(field) {
     });
     layer.append(field.value.slice(offset));
     syncScroll();
+    if (!reveal) return;
     const current = layer.querySelector(".current");
-    current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    current?.scrollIntoView?.({ block: "center", inline: "nearest" });
     field.scrollTop = layer.scrollTop;
   }
   function selectAll(text) {
