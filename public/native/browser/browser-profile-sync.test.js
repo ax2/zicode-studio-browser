@@ -880,6 +880,68 @@ it("reviews only checked updates and restorations, leaving conflicting links dis
   });
 });
 
+it.each([false, true])("locates missing choices in tree order without selecting or approving them (restoring=%s)", async restoring => {
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 3 }] };
+    if (kind === "cancel") return;
+    return {
+      reviewId: "missing-fields", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: {
+        kind: "receiveBookmarks", restoring,
+        tree: {
+          folders: [{ id: "folder", parentId: null, title: "Manual", position: 0 }],
+          bookmarks: [bookmark("blocked", "Excluded", 1), bookmark("item", "Open", 2)],
+        },
+        selectionExclusions: [{ id: "blocked", reason: "existingBookmark" }],
+        linkChanges: {
+          item: { kind: "update", titleConflict: true, previousTitle: "Earlier", title: "Open",
+            destination: { previous: ["Guides"], incoming: [] } },
+          folder: { kind: "folderTitle", previousTitle: "Draft", title: "Manual" },
+        },
+      },
+    };
+  });
+  (await screen.findByRole("button", { name: restoring ? "Preview bookmark version" : "Review received settings" })).click();
+  const tree = within(await screen.findByRole("group", { name: "Select bookmarks and folders" }));
+  const folder = tree.getByRole("checkbox", { name: /Manual/ });
+  const link = tree.getByRole("checkbox", { name: /Open/ });
+  const [rename, title, destination] = tree.getAllByRole("combobox");
+  const approve = screen.getByRole("button", { name: restoring ? "Restore selected bookmarks" : "Approve selected bookmark changes" });
+  const locate = count => tree.getByRole("button", { name: t("Review unresolved fields") + " (" + count + ")" });
+  expect(tree.queryByRole("button")).toBeNull();
+  link.click();
+  folder.click();
+  locate(3).click();
+  expect(document.activeElement).toBe(rename);
+  expect(rename.value).toBe("");
+  fireEvent.change(rename, { target: { value: "local" } });
+  locate(2).click();
+  expect(document.activeElement).toBe(title);
+  fireEvent.change(title, { target: { value: "incoming" } });
+  setLocale("zh-CN");
+  locate(1).click();
+  expect(document.activeElement).toBe(destination);
+  expect(title.value).toBe("incoming");
+  expect(destination.value).toBe("");
+  expect(approve.disabled).toBe(true);
+  link.click();
+  expect(tree.queryByRole("button")).toBeNull();
+  expect(title.value).toBe("");
+  link.click();
+  locate(2).click();
+  expect(document.activeElement).toBe(title);
+  fireEvent.change(title, { target: { value: "local" } });
+  fireEvent.change(destination, { target: { value: "incoming" } });
+  expect(tree.queryByRole("button")).toBeNull();
+  expect(approve.disabled).toBe(true);
+  setLocale("en");
+  screen.getByRole("checkbox", { name: /I verified/ }).click();
+  expect(approve.disabled).toBe(false);
+  screen.getByRole("button", { name: "Cancel" }).click();
+  await waitFor(() => expect(approve.isConnected).toBe(false));
+  expect(requests.some(request => request.kind === "approve")).toBe(false);
+});
+
 it("requires every selected conflict to be resolved and clears choices on deselection", async () => {
   const { screen, requests } = await openSync(({ kind }) => {
     if (kind === "state") return senderState();
