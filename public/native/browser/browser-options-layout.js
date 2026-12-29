@@ -7,7 +7,8 @@ export function setupOptionsLayout(menu, trigger, panel) {
     if (!menu.open || !menu.isConnected) return;
     const { top, bottom, left, right } = trigger.getBoundingClientRect();
     const above = top > view.innerHeight - bottom;
-    const edge = above ? view.innerHeight - top : bottom;
+    // A wrapped toolbar can move beyond the viewport while the panel is open.
+    const edge = Math.max(0, above ? view.innerHeight - top : bottom);
     const end = doc.dir === "rtl" ? left : view.innerWidth - right;
     panel.toggleAttribute("data-above", above);
     panel.style.setProperty("--browser-options-edge", `${edge}px`);
@@ -27,10 +28,12 @@ export function setupOptionsLayout(menu, trigger, panel) {
     observer?.disconnect?.();
     if (!menu.open) {
       view.removeEventListener("resize", position);
+      view.removeEventListener("scroll", position);
       return;
     }
     position();
     view.addEventListener("resize", position);
+    view.addEventListener("scroll", position, { passive: true });
     // Wrapping toolbar controls and a resized workspace can move the trigger
     // without changing the outer window size.
     if (typeof ResizeObserver === "function") {
