@@ -88,7 +88,15 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   input.addEventListener("input", render);
   dialog.addEventListener("keydown", event =>
     handleTabSearchKey(event, input, results, () => void choose(matches[0]?.tab.id)));
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const target = document.activeElement;
+    if (dialog.open && target?.parentElement === results) {
+      target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }) : null;
+  resize?.observe(results);
   dialog.addEventListener("close", () => {
+    resize?.disconnect?.();
     dialog.remove();
     onClose(chosen);
   }, { once: true });
