@@ -1,11 +1,63 @@
 import { expect, it } from "vitest";
 import { fireEvent, within } from "@testing-library/dom";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
-import { t } from "../studio-browser-sdk.js";
+import { getLocale, setLocale, t } from "../../i18n.js";
 
 const folder = (id, parentId = null) => ({ id, title: "Folder " + id, parentId });
 const link = (id, folderId = null) => ({ id, title: "Guide " + id, url: "https://docs.example/", folderId });
 const tree = { folders: [folder("books")], bookmarks: [link("guide", "books"), link("second")] };
+
+it("keeps the final read-only transfer consistent with the sender's choices", () => {
+  const review = createBookmarkSyncTree({
+    folders: [{ ...folder("a"), title: "Bookmarks" }],
+    bookmarks: [{ ...link("b", "a"), title: "New folder" }],
+  });
+  const original = getLocale();
+  document.body.append(review.element);
+  try {
+    setLocale("zh-CN");
+    const view = within(review.element);
+    expect(view.getByText(t("Bookmarks in this transfer"))).toBeTruthy();
+    expect(view.getByText("Bookmarks")).toBeTruthy();
+    expect(view.getByText("New folder")).toBeTruthy();
+    expect(view.queryByRole("checkbox")).toBeNull();
+  } finally {
+    review.element.remove();
+    setLocale(original);
+  }
+});
+
+it.each(["send", "receive", "restore"])("preserves literal folder and bookmark names during %s review across locales", mode => {
+  const review = createBookmarkSyncTree({
+    folders: [{ ...folder("first"), title: "Open" }, { ...folder("second"), title: "打开" }],
+    bookmarks: [{ ...link("left", "first"), title: "Close" }, { ...link("right", "second"), title: "关闭" }],
+  }, {
+    selectable: true, restoring: mode === "restore",
+    linkChanges: mode === "send" ? {} : {
+      left: { kind: "update", destination: { previous: ["打开"], incoming: ["Open"] } },
+    },
+  });
+  const view = within(review.element);
+  document.body.append(review.element);
+  const check = view.getByRole("checkbox", { name: /Close/ });
+  check.click();
+  const choice = view.queryByRole("combobox");
+  if (choice) fireEvent.change(choice, { target: { value: "incoming" } });
+  const expected = review.approval();
+  const original = getLocale();
+  try {
+    for (const locale of ["zh-CN", "en", "zh-CN"]) {
+      setLocale(locale);
+      expect(view.getByRole("checkbox", { name: "Open" })).not.toBe(view.getByRole("checkbox", { name: "打开" }));
+      expect(view.getByRole("checkbox", { name: /Close/ })).toBe(check);
+      expect(view.getByRole("checkbox", { name: /关闭/ })).not.toBe(check);
+      expect(review.approval()).toEqual(expected);
+    }
+  } finally {
+    review.element.remove();
+    setLocale(original);
+  }
+});
 
 it.each([
   ["duplicate IDs across links", { folders: [], bookmarks: [link("same"), link("same")] }],

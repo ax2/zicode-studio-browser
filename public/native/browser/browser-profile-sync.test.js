@@ -1121,6 +1121,27 @@ it("shows local settings versions and discards the previous review when switchin
   await waitFor(() => expect(requests).toContainEqual(expect.objectContaining({ kind: "approve", reviewId: "second" })));
 });
 
+it("keeps the selected profile name distinct from translated UI labels during review", async () => {
+  const dialog = showBrowserProfileSync({
+    profiles: { ...profiles, currentProfileId: target, profiles: [{ id: target, name: "Open" }, { id: peer, name: "打开" }] },
+    request: async ({ kind, profileId }) => kind === "state" ? senderState() : {
+      reviewId: "review", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: { kind: "receive", changes: [] },
+    },
+    onClose: vi.fn(),
+  });
+  const view = within(dialog);
+  const review = await view.findByRole("button", { name: "Review received settings" });
+  const picker = view.getByRole("combobox", { name: "Browser profile" });
+  setLocale("zh-CN");
+  review.click();
+  await view.findByRole("button", { name: t("Approve and apply settings") });
+  expect(Array.from(picker.options, option => option.text)).toEqual([t("Default browser profile"), "Open", "打开"]);
+  expect(picker.value).toBe(target);
+  expect(view.getByText(t("Selected profile") + " · Open")).toBeTruthy();
+  dialog.close();
+});
+
 it("requires a separate folder name decision while keeping blocked descendants out", async () => {
   const { screen, requests } = await openSync(({ kind, profileId }) => {
     if (kind === "state") return { deviceFingerprint: "b".repeat(64), card: "public-code", peerFingerprint: fingerprint };
