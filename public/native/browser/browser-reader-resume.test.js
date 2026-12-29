@@ -117,3 +117,30 @@ it("retains the same position across repeated visits to a reference", () => {
   next.back.click();
   expect(document.activeElement).toBe(next.weekend);
 });
+
+it.each(["near edge", "still visible", "moved focus", "scrolled"])(
+  "keeps a rejected reference readable without undoing later input (%s)", async scenario => {
+    const { dialog, region, map, open } = read();
+    height = 256;
+    const offset = scenario === "still visible" ? 80 : 195;
+    region.scrollTop = starts[2] - offset;
+    map.focus();
+    open.mockRejectedValueOnce(new Error("Navigation denied"));
+    map.click();
+    if (scenario === "moved focus") region.focus();
+    if (scenario === "scrolled") region.scrollTop -= 200;
+    const before = region.scrollTop;
+    height = 207; // The rejection message takes up part of the short viewport.
+    await vi.waitFor(() => expect(dialog.querySelector('[role="status"]').hidden).toBe(false));
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(scenario === "moved focus" ? region : map);
+    if (scenario !== "near edge") expect(region.scrollTop).toBe(before);
+    if (scenario === "near edge" || scenario === "still visible") {
+      const link = map.getBoundingClientRect();
+      const top = link.top - region.getBoundingClientRect().top;
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top + link.height).toBeLessThanOrEqual(height);
+    }
+  },
+);

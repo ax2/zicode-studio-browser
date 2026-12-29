@@ -202,13 +202,19 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
       rememberReflowPosition();
       return;
     }
+    let departure;
     openingLink = true;
     control.setAttribute("aria-disabled", "true");
     try {
-      await onOpenLink(destination.href, snapshot(index));
+      departure = snapshot(index);
+      await onOpenLink(destination.href, departure);
     } catch {
       message.textContent = t("Could not open the article link.");
       message.hidden = false;
+      // The error shrinks the viewport. Respect focus and scrolling since the request started.
+      if (departure && document.activeElement === control && scroll.scrollTop === departure.scrollTop) {
+        restoreLink(departure.link);
+      }
     } finally {
       openingLink = false;
       control.removeAttribute("aria-disabled");
