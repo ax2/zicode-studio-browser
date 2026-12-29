@@ -895,6 +895,10 @@ export function setupBrowserApp(options = {}) {
         return;
       }
       if (payload.kind === "contextAction") {
+        if (payload.action === "translateSelection") {
+          void queueSelectionTranslation(payload.tab);
+          return;
+        }
         const source = payload.action === "reader" ? readerSource() : null;
         if (payload.tab === active && !blocked()) act(async () => {
           if (payload.tab !== active || blocked()) return;
@@ -906,7 +910,6 @@ export function setupBrowserApp(options = {}) {
           else if (payload.action === "downloads") await openDownloads();
           else if (payload.action === "read") await readPage();
           else if (payload.action === "reader") await openReader(source);
-          else if (payload.action === "translateSelection") await translatePageSelection(payload.tab);
         });
         return;
       }
@@ -1179,7 +1182,7 @@ export function setupBrowserApp(options = {}) {
       fullscreen: () => fullscreen.toggle(),
       openLocalPdf: (fromPage, source) => openLocalPdf(document.activeElement, source, fromPage),
       localPdfPending: () => openingLocalPdf,
-      translateSelection: tab => act(() => translatePageSelection(tab, true)),
+      translateSelection: tab => queueSelectionTranslation(tab, true),
       openCommandPalette: tab => {
         const current = libraryOwner();
         onOpenCommandPalette?.({ onRestoreFocus: () => {
@@ -1256,10 +1259,7 @@ export function setupBrowserApp(options = {}) {
         const source = readerSource();
         return act(() => openReader(source, options.querySelector("summary")));
       },
-      translateSelection: onTranslateSelection && (() => {
-        const source = active;
-        return act(() => translatePageSelection(source));
-      }),
+      translateSelection: onTranslateSelection && (() => queueSelectionTranslation(active)),
       screenshot: () => exportPage("saveScreenshot", "Screenshot saved to Downloads"),
       websiteShortcuts: {
         available: () => !selected()?.localPdf && !root.hasAttribute("data-private-browser"),
@@ -1711,23 +1711,37 @@ export function setupBrowserApp(options = {}) {
       insert: after ? (items, candidate) => groupBrowserTabs(insertBrowserLinkedTab(items, after, candidate)) : undefined,
     }));
   }
-  async function translatePageSelection(source, openEmpty = false) {
+  function queueSelectionTranslation(source, openEmpty = false) {
     if (!onTranslateSelection || blocked() || active !== source) return;
-    const tab = selected(), url = tab?.url;
-    let text = "", provenance;
-    if (tab && !tab.localPdf && pageAvailable(source) && /^https?:/.test(url)) {
-      const version = pageVersions.get(source);
+    // Bind the gesture before it waits behind other browser actions.
+    const ownsPage = libraryOwner();
+    const current = () => ownsPage() && !overlayOpen();
+    return act(async () => {
+      if (!current()) return;
+      const tab = selected(), url = tab?.url;
+      if (!tab || tab.localPdf || !pageAvailable(source) || !/^https?:/.test(url)) {
+        if (openEmpty) return onTranslateSelection("", undefined);
+        throw new Error(t("Select text on the webpage first."));
+      }
+      if (navigationStates.has(source)) throw new Error(t("Wait for the current page to finish loading"));
       await syncSurface();
-      const { page, documentRevision, capturedAt } = await invoke("browser_read_selection", { tab: source, expectedUrl: url });
-      if (blocked() || active !== source || selected()?.url !== url || pageVersions.get(source) !== version) {
+      if (!current() || !pageAvailable(source) || navigationStates.has(source)) return;
+      const result = await invoke("browser_read_selection", { tab: source, expectedUrl: url }).catch(error => {
+        if (current()) throw error;
+      });
+      if (!current()) return;
+      const { page, documentRevision, capturedAt } = result ?? {};
+      const revision = documentRevisions.get(source);
+      if (!pageAvailable(source) || navigationStates.has(source) || typeof page?.text !== "string" ||
+          (result.tab != null && result.tab !== source) || (page.url != null && page.url !== url) ||
+          (page.text && (!documentRevision || (revision && revision !== documentRevision)))) {
         throw new Error(t("Page changed. Read it again."));
       }
       if (page.truncated) throw new Error(t("Select up to 8,192 characters to translate."));
-      text = page.text;
-      if (text) provenance = { url, title: tab.title || url, capturedAt, documentRevision };
-    }
-    if (!text && !openEmpty) throw new Error(t("Select text on the webpage first."));
-    await onTranslateSelection(text, provenance);
+      if (!page.text && !openEmpty) throw new Error(t("Select text on the webpage first."));
+      const provenance = page.text ? { url, title: tab.title || url, capturedAt, documentRevision } : undefined;
+      await onTranslateSelection(page.text, provenance);
+    });
   }
   function readerSource() {
     const tab = selected();

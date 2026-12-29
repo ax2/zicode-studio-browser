@@ -41,12 +41,13 @@ async function mount({
   readUrl = async () => ({ url: tab.url }),
   readPanel = async (_name, value) => value,
   takePreview = async () => "data:image/jpeg;base64,AA==",
-  documentRevision,
+  documentRevision, readSelection, translate,
   openDeveloperTools = async () => ({}),
   printPage = async () => ({}),
 } = {}) {
   const invoke = vi.fn(async (command, args) => {
     if (command === "browser_get_state") return { startupMode: "browser", session: { revision: 0, activeTab: tab.id, tabs: [tab] } };
+    if (command === "browser_read_selection") return readSelection(args);
     if (command === "browser_bookmarks") {
       return document.querySelector("dialog.browser-bookmarks-dialog[open]") ? readPanel("Bookmarks", bookmarks) : bookmarks;
     }
@@ -65,12 +66,12 @@ async function mount({
   next.textContent = "Notes";
   document.body.append(container, next);
   let emit;
-  app = setupBrowserApp({ invoke, nativeSurface, listen: async (_name, callback) => { emit = payload => callback({ payload }); } });
+  app = setupBrowserApp({ invoke, nativeSurface, onTranslateSelection: translate, listen: async (_name, callback) => { emit = payload => callback({ payload }); } });
   app.renderContent(container);
   const didPresent = ([command, args]) => command === "browser_control" && args.request.kind === "present";
   await waitFor(() => expect(invoke.mock.calls.some(didPresent)).toBe(true));
   return {
-    invoke, next,
+    invoke, next, emit,
     fromPage(action) { emit({ kind: "shortcut", action, tab: tab.id }); },
     open(name) {
       const menu = container.querySelector(".browser-options");
@@ -91,6 +92,97 @@ async function mount({
 }
 
 const panel = name => getByRole(document.body, "dialog", { name: t(name) });
+
+const selection = {
+  tab: tab.id, documentRevision: "page-1", capturedAt: "2026-12-27T10:00:00Z",
+  page: { text: "Original selection", url: tab.url, truncated: false },
+};
+
+it.each(["menu", "shortcut", "contextAction"])("drops a late selection from the previous activation and allows a new %s request", async entry => {
+  const pending = Promise.withResolvers();
+  const translate = vi.fn();
+  const readSelection = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(selection);
+  const h = await mount({ documentRevision: selection.documentRevision, readSelection, translate });
+  const request = () => entry === "menu" ? h.open("Translate selected text") :
+    h.emit({ kind: entry, action: "translateSelection", tab: tab.id });
+  request();
+  await waitFor(() => expect(readSelection).toHaveBeenCalledOnce());
+  await h.leave();
+  await h.returnToBrowser();
+  pending.resolve(selection);
+  await app.finishWindowWrites();
+  expect(translate).not.toHaveBeenCalled();
+
+  request();
+  await app.finishWindowWrites();
+  expect(translate).toHaveBeenCalledExactlyOnceWith(selection.page.text, {
+    title: tab.title, url: tab.url, documentRevision: selection.documentRevision, capturedAt: selection.capturedAt,
+  });
+});
+
+it.each([
+  ["another tab", { tab: "other" }],
+  ["another URL", { page: { ...selection.page, url: "https://example.test/other" } }],
+  ["another revision", { documentRevision: "page-2" }],
+  ["missing revision", { documentRevision: undefined }],
+])("rejects selected text from %s before translation", async (_, changes) => {
+  const translate = vi.fn();
+  const h = await mount({ documentRevision: "page-1", translate, readSelection: () => ({ ...selection, ...changes }) });
+  h.fromPage("translateSelection");
+  await app.finishWindowWrites();
+  expect(translate).not.toHaveBeenCalled();
+  expect(document.querySelector('.browser-footer > [role="status"]').textContent).toBe(t("Page changed. Read it again."));
+});
+
+it("checks the document at the time of the translation gesture, before queued work starts", async () => {
+  const translate = vi.fn(), readSelection = vi.fn(() => selection);
+  const h = await mount({ documentRevision: "page-1", translate, readSelection });
+  h.open("Translate selected text");
+  h.emit({ kind: "navigationFinished", tab: tab.id, documentRevision: "page-2", success: true });
+  await app.finishWindowWrites();
+  expect(readSelection).not.toHaveBeenCalled();
+  expect(translate).not.toHaveBeenCalled();
+});
+
+it("ignores an obsolete read error after switching away and returning", async () => {
+  const pending = Promise.withResolvers(), translate = vi.fn();
+  const readSelection = vi.fn(() => pending.promise);
+  const h = await mount({ translate, readSelection });
+  h.fromPage("translateSelection");
+  await waitFor(() => expect(readSelection).toHaveBeenCalledOnce());
+  await h.leave();
+  await h.returnToBrowser();
+  pending.reject(new Error("Obsolete selection failure"));
+  await app.finishWindowWrites();
+  expect(translate).not.toHaveBeenCalled();
+  expect(document.body.textContent).not.toContain("Obsolete selection failure");
+});
+
+it("requires a nonempty, complete selection from the menu", async () => {
+  const translate = vi.fn();
+  const readSelection = vi.fn().mockResolvedValueOnce({ page: { text: "" } })
+    .mockResolvedValue({ ...selection, page: { ...selection.page, truncated: true } });
+  const h = await mount({ translate, readSelection });
+  for (const message of ["Select text on the webpage first.", "Select up to 8,192 characters to translate."]) {
+    h.open("Translate selected text");
+    await app.finishWindowWrites();
+    expect(document.querySelector('.browser-footer > [role="status"]').textContent).toBe(t(message));
+    expect(translate).not.toHaveBeenCalled();
+  }
+});
+
+it("keeps the empty translation shortcut and reads a legacy selection without optional tab or URL fields", async () => {
+  const translate = vi.fn();
+  const readSelection = vi.fn().mockResolvedValueOnce({ page: { text: "" } })
+    .mockResolvedValue({ documentRevision: "page-1", capturedAt: selection.capturedAt, page: { text: "Literal" } });
+  const h = await mount({ translate, readSelection });
+  h.fromPage("translateSelection");
+  await app.finishWindowWrites();
+  expect(translate).toHaveBeenCalledWith("", undefined);
+  h.open("Translate selected text");
+  await app.finishWindowWrites();
+  expect(translate).toHaveBeenLastCalledWith("Literal", expect.objectContaining({ url: tab.url, documentRevision: "page-1" }));
+});
 
 it("does not open an old current-page bookmark edit after leaving and reopening Browser", async () => {
   let reply;
