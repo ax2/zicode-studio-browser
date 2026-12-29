@@ -2,6 +2,7 @@ import { createSampleFind } from "./sample-find.js";
 import { sampleLinks, sampleText } from "./samples.js";
 import { chooseBookmarkFile } from "./bookmark-import.js";
 import { downloadBookmarks } from "./bookmark-export.js";
+import { workspaceChinese } from "./workspace-language.js";
 
 import { zoomSteps } from "../public/native/browser/browser-page-controls.js";
 
@@ -10,21 +11,23 @@ function validZoom(value) {
 }
 
 // Exercise the real shell without sending a navigation or search to the network.
-export function createHost(library, render, report, { zh = true, onZoom = () => {} } = {}) {
+export function createHost(library, render, report, { zh: fixedLanguage, onZoom = () => {} } = {}) {
+  const chinese = () => fixedLanguage ?? workspaceChinese();
   const pages = new Map();
   const prefs = { startupMode: "browser", searchEngine: "bing", verticalTabs: false };
   const find = createSampleFind();
   let active, view, emit = () => {}, sequence = 0;
-  function show() {
+  function show(bounds) {
     const page = pages.get(active);
-    view = render(page?.url, page?.range);
-    find.present(active, view);
+    view = render(page?.url, page?.range, page?.chinese);
+    find.present(active, view, page?.zoom, bounds);
   }
   const unsupported = () => {
     report("此操作需要桌面端 · Desktop only");
     throw Error("Desktop only");
   };
   async function fullscreen(enabled) {
+    const zh = chinese();
     const root = document.documentElement;
     const active = document.fullscreenElement === root;
     if (enabled === undefined || enabled === active) return { fullscreen: active };
@@ -60,6 +63,9 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
       page.urls.splice(++page.index, Infinity, url);
     }
     page.url = page.urls[page.index];
+    // Selections and Find offsets belong to the text of this document, even
+    // when the user switches the workspace language while it is loaded.
+    page.chinese = chinese();
     find.clear(tab);
     page.range = { start: 0, end: 0 };
     const title = page.url === "about:blank" ? "Studio" : new URL(page.url).hostname;
@@ -74,11 +80,12 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
     if (page.url !== "about:blank" && action !== "restore") await library({ kind: "visit", url: page.url, title });
   }
   function readSample({ tab, expectedUrl }, article) {
+    const zh = chinese();
     const page = pages.get(tab);
     if (!page || expectedUrl !== page.url) throw Error(zh ? "网页已变化，请重新读取。" : "Page changed. Read it again.");
-    const text = sampleText(page.url, zh);
+    const text = sampleText(page.url, page.chinese);
     if (!text) throw Error(zh ? "请先打开本地示例页。" : "Open a local sample page first.");
-    const links = sampleLinks(zh);
+    const links = sampleLinks(page.chinese);
     // Store offsets per navigation. Only the fixed sample supplies the selected text.
     const { start, end } = page.range;
     const selection = text.slice(start, end);
@@ -113,9 +120,10 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
       case "navigate": return navigate(tab, req.url);
       case "action":
         if (req.action === "selectAll") {
-          const text = sampleText(pages.get(tab)?.url, zh);
+          const page = pages.get(tab);
+          const text = sampleText(page?.url, page?.chinese);
           if (tab !== active || !text || !view?.selectAll?.(text)) {
-            throw Error(zh ? "请先打开本地示例页。" : "Open a local sample page first.");
+            throw Error(chinese() ? "请先打开本地示例页。" : "Open a local sample page first.");
           }
           return;
         }
@@ -126,21 +134,26 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
         if (!pages.has(tab)) throw Error("Unknown tab");
         active = tab;
         onZoom(pages.get(tab).zoom);
-        show();
+        show(req.bounds);
         return;
       case "hide": active = null; show(); return;
       case "menuLanguage": case "focusChrome": return;
       case "focusPage":
         if (active === tab) view?.focus?.();
         return;
-      case "findStart": case "findStep": case "findStatus": case "findStop":
-        return find.control(req, active, sampleText(pages.get(tab)?.url, zh), view);
+      case "findStart": case "findStep": case "findStatus": case "findStop": {
+        const page = pages.get(tab);
+        return find.control(req, active, sampleText(page?.url, page?.chinese), view);
+      }
       case "setZoom":
         if (!validZoom(req.zoom)) throw Error("Invalid page zoom");
         pages.get(tab).zoom = req.zoom;
         // Keep the live field and its selection. Changes made while a menu
         // hides the page are applied the next time that tab is presented.
-        if (tab === active) onZoom(req.zoom);
+        if (tab === active) {
+          onZoom(req.zoom);
+          find.present(tab, view, req.zoom);
+        }
         return control({ kind: "pageSettings", tab });
       case "setMuted":
         pages.get(tab).muted = req.muted;
@@ -154,9 +167,10 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
   }
   return {
     nativeSurface: false,
-    startupModeHint: zh
-      ? "仅用于离线测试，桌面端的启动设置保持不变。"
-      : "For offline testing only. Studio Desktop keeps its own startup setting.",
+    get startupModeHint() {
+      return chinese() ? "仅用于离线测试，桌面端的启动设置保持不变。"
+        : "For offline testing only. Studio Desktop keeps its own startup setting.";
+    },
     notify: report,
     listen: async (_, listener) => { emit = listener; return () => { emit = () => {}; }; },
     async invoke(command, args = {}) {
@@ -197,7 +211,7 @@ export function createHost(library, render, report, { zh = true, onZoom = () => 
             if (typeof saved !== "boolean" || saved !== args.vertical) throw Error("invalid_preference");
             return saved;
           } catch (cause) {
-            throw Error(zh ? "无法保存标签栏布局，已保留原设置。" : "Could not save the tab layout. Your previous layout was kept.", { cause });
+            throw Error(chinese() ? "无法保存标签栏布局，已保留原设置。" : "Could not save the tab layout. Your previous layout was kept.", { cause });
           }
         }
         case "browser_set_startup_mode": {

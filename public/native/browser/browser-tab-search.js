@@ -23,7 +23,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   message.setAttribute("role", "status");
   const close = element("button", "ui-button ui-button--secondary ui-button--sm", t("Close"));
   close.type = "button";
-  close.addEventListener("click", () => dialog.close());
+  close.addEventListener("click", dismiss);
   const match = createTabMatcher();
   let matches = [], chosen, busy = false;
 
@@ -34,7 +34,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     try {
       await onSelect(id);
       chosen = id;
-      if (dialog.open) dialog.close();
+      dismiss();
     } catch (error) {
       if (!dialog.open) return;
       if (!getTabs().some(tab => tab.id === id)) {
@@ -58,9 +58,11 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     const active = getActive();
     for (const { tab, position, address } of matches) {
       const title = element("bdi", "browser-tab-search-title", tab.title || tab.url);
+      title.setAttribute("translate", "no");
       const line = element("span", "browser-tab-search-name");
       if (tab.group?.name) {
         const group = element("bdi", "browser-tab-search-group", tab.group.name);
+        group.setAttribute("translate", "no");
         group.title = tab.group.name;
         line.append(group);
       }
@@ -84,14 +86,37 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     results.scrollTop = 0;
   }
 
-  closeOnSearchEscape(dialog, input);
+  function finish() {
+    resize?.disconnect?.();
+    dialog.remove();
+    onClose(chosen);
+  }
+
+  function dismiss() {
+    if (!dialog.open) return;
+    // Native close is queued. Release the search before the next shortcut.
+    dialog.removeEventListener("close", finish);
+    dialog.close();
+    finish();
+  }
+
+  closeOnSearchEscape(dialog, input, dismiss);
+  dialog.addEventListener("cancel", event => {
+    if (event.defaultPrevented) return;
+    event.preventDefault();
+    dismiss();
+  });
   input.addEventListener("input", render);
   dialog.addEventListener("keydown", event =>
     handleTabSearchKey(event, input, results, () => void choose(matches[0]?.tab.id)));
-  dialog.addEventListener("close", () => {
-    dialog.remove();
-    onClose(chosen);
-  }, { once: true });
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    const target = document.activeElement;
+    if (dialog.open && target?.parentElement === results) {
+      target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+    }
+  }) : null;
+  resize?.observe(results);
+  dialog.addEventListener("close", finish, { once: true });
   const footer = element("footer", "browser-tab-search-footer");
   footer.append(message, close);
   dialog.append(element("h2", "", heading), input, results, footer);

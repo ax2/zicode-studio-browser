@@ -1,18 +1,47 @@
+import { workspaceChinese } from "./workspace-language.js";
+
+export function sessionConflictLabel(zh = workspaceChinese()) {
+  return zh ? "查看标签页冲突" : "Review tab conflict";
+}
+
 // A stale session remains readable. Never replay the rejected save or reload
 // until the user has had a chance to copy unsaved work from this window.
-export function withSessionRecovery(request, { bar, zh, reload }) {
-  let trigger;
+export function withSessionRecovery(request, { bar, zh: fixedLanguage, reload }) {
+  const chinese = () => fixedLanguage ?? workspaceChinese();
+  let trigger, session, saving = 0;
+
+  function offerReview() {
+    if (trigger) return;
+    trigger = button(sessionConflictLabel(chinese()), () => reviewReload(chinese(), reload));
+    trigger.classList.add("demo-session-conflict");
+    trigger.setAttribute("aria-haspopup", "dialog");
+    bar.append(trigger);
+  }
+
   return async change => {
-    try { return await request(change); }
-    catch (error) {
-      if (change.kind !== "save" || error?.message !== "stale_session") throw error;
-      if (!trigger) {
-        trigger = button(zh ? "查看标签页冲突" : "Review tab conflict", () => reviewReload(zh, reload));
-        trigger.classList.add("demo-session-conflict");
-        trigger.setAttribute("aria-haspopup", "dialog");
-        bar.append(trigger);
+    const save = change.kind === "save";
+    if (save) saving++;
+    try {
+      const result = await request(change);
+      if (change.kind === "state" && result?.profileId && !result.private) {
+        const revision = result.session?.revision;
+        if (Number.isSafeInteger(revision)) {
+          session ??= { profileId: result.profileId, local: revision, latest: revision };
+          if (result.profileId === session.profileId) session.latest = Math.max(session.latest, revision);
+        }
+      } else if (save && session && Number.isSafeInteger(result?.revision)) {
+        session.local = Math.max(session.local, result.revision);
       }
-      throw Error(zh ? "另一窗口已更新标签页，本次更改未保存。" : "Tabs changed in another window. Changes not saved.");
+      return result;
+    } catch (error) {
+      if (!save || error?.message !== "stale_session") throw error;
+      offerReview();
+      // The status bar translates the source again on every locale change.
+      throw Error("Tabs changed in another window. Changes not saved.", { cause: error });
+    } finally {
+      if (save) saving--;
+      // A read may see our own write before the save response arrives.
+      if (!saving && session && session.latest > session.local) offerReview();
     }
   };
 }
@@ -36,8 +65,8 @@ function reviewReload(zh, reload) {
   const detail = document.createElement("p");
   detail.id = "demo-session-detail";
   detail.textContent = zh
-    ? "另一窗口已更新标签页，本次更改未保存。重新载入会在当前窗口打开最新保存的标签页，未保存的修改、选区和草稿都会丢失。请先复制需要保留的内容。"
-    : "Another window saved newer tabs. Your changes were not saved. Reloading replaces this window’s tabs and discards unsaved changes, selections and drafts. Copy anything you need first.";
+    ? "另一窗口已更新标签页。重新载入后，本窗口将显示最新保存的标签页。未保存的修改、选区和草稿都会丢失，请先复制需要保留的内容。"
+    : "Another window saved newer tabs. Reloading replaces this window’s tabs and discards unsaved changes, selections and drafts. Copy anything you need first.";
   dialog.setAttribute("aria-labelledby", title.id);
   dialog.setAttribute("aria-describedby", detail.id);
   const keep = button(zh ? "保留当前页面" : "Keep current page", () => dialog.close());

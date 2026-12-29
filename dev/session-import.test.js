@@ -1,6 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { memory } from "./library.js";
+import { withSessionRecovery } from "./session-recovery.js";
 import { createSessionTransfer } from "./session-transfer.js";
+import { t } from "../public/native/studio-browser-sdk.js";
 
 function file(count = 1, url = "https://docs.example/guide?skip=flag#top") {
   const data = new TextEncoder().encode(JSON.stringify({ version: 1, tabs: Array(count).fill({ url }) }));
@@ -79,6 +81,42 @@ it("checks the original window both at preview and confirmation, with an atomic 
   await expect(preview()).rejects.toThrow("Reload");
   expect(await read()).toEqual(newer);
   expect(library.mock.calls.some(([r]) => r.kind === "save")).toBe(false);
+});
+
+it.each([true, false])("reports an intervening save through the workspace recovery layer (zh=%s)", async zh => {
+  const { before, window, choose, read, store } = await setup();
+  const bar = document.createElement("header");
+  const reload = vi.fn();
+  const writes = [];
+  const guarded = withSessionRecovery(async change => {
+    if (change.kind === "save") {
+      writes.push(change);
+      await store({ kind: "save", expectedRevision: window.revision, tabs: before.session.tabs, activeTab: "left" });
+    }
+    return store(change);
+  }, { bar, zh, reload });
+  const transfer = createSessionTransfer(guarded, { choose });
+  const review = await transfer({ kind: "preview" }, window);
+  const failed = await transfer(apply(review)).catch(error => error);
+  expect(failed).toBeInstanceOf(Error);
+  expect(t(failed.message, zh ? "zh-CN" : "en")).toMatch(zh ? /重新载入当前窗口/ : /Reload this window/);
+  expect(bar.querySelector(".demo-session-conflict").textContent).toBe(zh ? "查看标签页冲突" : "Review tab conflict");
+  await expect(transfer(apply(review))).rejects.toThrow("expired");
+  expect(writes).toHaveLength(1);
+  expect(reload).not.toHaveBeenCalled();
+  expect((await read()).session).toEqual({ ...before.session, revision: window.revision + 1, activeTab: "left" });
+});
+
+it("keeps ordinary storage failures separate from tab conflicts and consumes the preview", async () => {
+  const { window, choose, library, store, read, before } = await setup();
+  const bar = document.createElement("header");
+  const transfer = createSessionTransfer(withSessionRecovery(library, { bar, reload: vi.fn() }), { choose });
+  const review = await transfer({ kind: "preview" }, window);
+  library.mockImplementationOnce(store).mockRejectedValueOnce(Error("Storage unavailable"));
+  await expect(transfer(apply(review))).rejects.toThrow("Cannot add tabs. Review the session file again.");
+  await expect(transfer(apply(review))).rejects.toThrow("expired");
+  expect(bar.childElementCount).toBe(0);
+  expect(await read()).toEqual(before);
 });
 
 it("prevents partial writes for unsupported, over-capacity or failed imports", async () => {

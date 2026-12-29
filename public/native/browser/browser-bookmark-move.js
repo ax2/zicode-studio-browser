@@ -45,7 +45,8 @@ export function showBookmarkMove({ content, library, button, el, folderSelect, s
     toggle.disabled = !choices.length;
     toggle.textContent = pageSelected() ? t("Deselect this page") : t("Select this page");
     summary.textContent = selected.size
-      ? t("Move {count} bookmarks to {folder}").replace("{count}", String(selected.size)).replace("{folder}", () => path(destination()))
+      ? t(selected.size === 1 ? "Move 1 bookmark to {folder}" : "Move {count} bookmarks to {folder}")
+        .replace("{count}", String(selected.size)).replace("{folder}", () => path(destination()))
       : t("Bookmarks already in the destination cannot be selected.");
   }
   const pages = createBookmarkPages(list, (rows, start) => {
@@ -59,8 +60,11 @@ export function showBookmarkMove({ content, library, button, el, folderSelect, s
       const url = el("span", "browser-bookmark-url", lookup.address(entry.url));
       url.title = entry.url;
       const location = el("span", "browser-bookmark-path", source);
+      if (entry.folderId) location.setAttribute("translate", "no");
       location.title = source;
-      details.append(location, el("span", "browser-bookmark-move-title", entry.title), url);
+      const title = el("span", "browser-bookmark-move-title", entry.title);
+      title.setAttribute("translate", "no");
+      details.append(location, title, url);
       row.append(details);
       if (!preview) {
         const check = el("input");
