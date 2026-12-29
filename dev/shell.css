@@ -25,7 +25,7 @@ body {margin:0; height:100dvh; display:flex; flex-direction:column}
 .demo-session-review p {margin:var(--space-3) 0 var(--space-5); color:var(--text-secondary)}
 .demo-session-review .ui-toolbar {display:flex; gap:var(--space-2); justify-content:flex-end; flex-wrap:wrap}
 #app {flex:1; display:flex; min-height:0; padding:6px}
-button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:#fff; border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
+button,input,select,textarea,summary.ui-button {font:inherit; color:inherit; background:var(--bg-solid); border:1px solid var(--border); border-radius:7px; padding:5px 9px; min-width:0}
 button,summary {cursor:pointer}
 button:hover:enabled,summary:hover {background:var(--bg-hover)}
 button:disabled {cursor:default;opacity:.52}
@@ -33,7 +33,7 @@ button.ui-button--primary {background:var(--accent); color:white}
 button.ui-button--primary:hover:enabled {background:#005a50}
 dialog {max-width:94vw; max-height:90vh; overflow:auto; border:1px solid var(--border); border-radius:14px; padding:20px; box-shadow:var(--shadow-lg); color:inherit}
 dialog::backdrop {background:#13303d47}
-.ui-panel {background:white; border:1px solid var(--border)}
+.ui-panel {background:var(--bg-solid); border:1px solid var(--border)}
 .browser-viewport {background:#f3f7f8; border-radius:10px}
 .demo-page {
   display:grid; grid-template-columns:minmax(0, 1fr); justify-items:center; align-content:safe center;
@@ -86,14 +86,6 @@ dialog::backdrop {background:#13303d47}
 .browser-navigation {flex-wrap:wrap}
 .browser-address {flex-basis:calc(var(--space-12) * 3)}
 .browser-profile-identity {flex-shrink:0}
-@supports (top: anchor(bottom)) {
-  .browser-options > summary {anchor-name:--options-trigger}
-  .browser-options-panel {
-    position:fixed;
-    inset-block:calc(anchor(--options-trigger bottom) + var(--space-1)) var(--space-2);
-    inset-inline-end:anchor(--options-trigger right);
-  }
-}
 @container (max-width: 600px) {
   .browser-navigation {grid-template-columns:repeat(3, auto) minmax(0, 1fr) auto auto}
   .browser-address {grid-column-end:-3}

@@ -164,7 +164,26 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-options > summary { list-style: none; cursor: pointer; }
 .browser-options > summary::-webkit-details-marker { display: none; }
 .browser-options > summary svg { width: var(--space-4); height: var(--space-4); }
-.browser-options-panel { position: absolute; inset-inline-end: 0; top: calc(100% + var(--space-1)); z-index: 20; display: grid; gap: var(--space-2); width: min(21rem, calc(100vw - var(--space-8))); padding: var(--space-3); max-height: 70vh; overflow: auto; background: var(--bg-solid); box-shadow: var(--shadow-lg); }
+.browser-options-panel {
+  --options-width: min(21rem, calc(100vw - var(--space-8)));
+  --options-offset: calc(var(--browser-options-edge, 0px) + var(--space-1));
+  position: fixed;
+  inset-inline-end: clamp(var(--space-2), var(--browser-options-end, 0px), calc(100vw - var(--options-width) - var(--space-2)));
+  top: var(--options-offset);
+  z-index: 20;
+  display: grid;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  width: var(--options-width);
+  padding: var(--space-3);
+  max-height: min(70vh, calc(100dvh - var(--options-offset) - var(--space-2)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-1);
+  background: var(--bg-solid);
+  box-shadow: var(--shadow-lg);
+}
+.browser-options-panel[data-above] { top: auto; bottom: var(--options-offset); }
 .browser-user-agent-fields, .browser-proxy-fields { display: grid; gap: var(--space-1); }
 .browser-user-agent input, .browser-proxy input { min-width: 0; width: 100%; }
 .browser-recent-windows:not([hidden]) { display: grid; gap: var(--space-0-5); }
