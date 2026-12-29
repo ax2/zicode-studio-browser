@@ -1711,34 +1711,45 @@ export function setupBrowserApp(options = {}) {
       insert: after ? (items, candidate) => groupBrowserTabs(insertBrowserLinkedTab(items, after, candidate)) : undefined,
     }));
   }
+  let selectionError = "";
   function queueSelectionTranslation(source, openEmpty = false) {
     if (!onTranslateSelection || blocked() || active !== source) return;
     // Bind the gesture before it waits behind other browser actions.
     const ownsPage = libraryOwner();
     const current = () => ownsPage() && !overlayOpen();
+    const fail = error => {
+      if (!current()) return;
+      report(error);
+      selectionError = statusMessage;
+    };
     return act(async () => {
       if (!current()) return;
+      if (selectionError && statusMessage === selectionError) setStatus("");
+      selectionError = "";
       const tab = selected(), url = tab?.url;
       if (!tab || tab.localPdf || !pageAvailable(source) || !/^https?:/.test(url)) {
         if (openEmpty) return onTranslateSelection("", undefined);
-        throw new Error(t("Select text on the webpage first."));
+        return fail(t("Select text on the webpage first."));
       }
-      if (navigationStates.has(source)) throw new Error(t("Wait for the current page to finish loading"));
-      await syncSurface();
-      if (!current() || !pageAvailable(source) || navigationStates.has(source)) return;
-      const result = await invoke("browser_read_selection", { tab: source, expectedUrl: url }).catch(error => {
-        if (current()) throw error;
-      });
+      if (navigationStates.has(source)) return fail(t("Wait for the current page to finish loading"));
+      let result;
+      try {
+        await syncSurface();
+        if (!current() || !pageAvailable(source) || navigationStates.has(source)) return;
+        result = await invoke("browser_read_selection", { tab: source, expectedUrl: url });
+      } catch (error) {
+        return fail(error);
+      }
       if (!current()) return;
       const { page, documentRevision, capturedAt } = result ?? {};
       const revision = documentRevisions.get(source);
       if (!pageAvailable(source) || navigationStates.has(source) || typeof page?.text !== "string" ||
           (result.tab != null && result.tab !== source) || (page.url != null && page.url !== url) ||
           (page.text && (!documentRevision || (revision && revision !== documentRevision)))) {
-        throw new Error(t("Page changed. Read it again."));
+        return fail(t("Page changed. Read it again."));
       }
-      if (page.truncated) throw new Error(t("Select up to 8,192 characters to translate."));
-      if (!page.text && !openEmpty) throw new Error(t("Select text on the webpage first."));
+      if (page.truncated) return fail(t("Select up to 8,192 characters to translate."));
+      if (!page.text && !openEmpty) return fail(t("Select text on the webpage first."));
       const provenance = page.text ? { url, title: tab.title || url, capturedAt, documentRevision } : undefined;
       await onTranslateSelection(page.text, provenance);
     });

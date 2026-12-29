@@ -127,11 +127,17 @@ it.each([
   ["missing revision", { documentRevision: undefined }],
 ])("rejects selected text from %s before translation", async (_, changes) => {
   const translate = vi.fn();
-  const h = await mount({ documentRevision: "page-1", translate, readSelection: () => ({ ...selection, ...changes }) });
+  const readSelection = vi.fn().mockResolvedValueOnce({ ...selection, ...changes }).mockResolvedValue(selection);
+  const h = await mount({ documentRevision: "page-1", translate, readSelection });
   h.fromPage("translateSelection");
   await app.finishWindowWrites();
   expect(translate).not.toHaveBeenCalled();
-  expect(document.querySelector('.browser-footer > [role="status"]').textContent).toBe(t("Page changed. Read it again."));
+  const status = document.querySelector('.browser-footer > [role="status"]');
+  expect(status.textContent).toBe(t("Page changed. Read it again."));
+  h.fromPage("translateSelection");
+  await app.finishWindowWrites();
+  expect(translate).toHaveBeenCalledOnce();
+  expect(status.textContent).toBe("");
 });
 
 it("checks the document at the time of the translation gesture, before queued work starts", async () => {
