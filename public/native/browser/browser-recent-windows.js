@@ -12,6 +12,7 @@ export function setupRecentBrowserWindows(menu, section, { available, list, reop
   const group = document.createElement("div");
   group.className = "browser-recent-windows";
   group.setAttribute("role", "group");
+  group.dataset.i18nAriaLabel = label;
   group.setAttribute("aria-label", t(label));
   group.hidden = true;
   section.append(trigger, group);

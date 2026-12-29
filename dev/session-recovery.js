@@ -1,18 +1,27 @@
+import { workspaceChinese } from "./workspace-language.js";
+
+export function sessionConflictLabel(zh = workspaceChinese()) {
+  return zh ? "查看标签页冲突" : "Review tab conflict";
+}
+
 // A stale session remains readable. Never replay the rejected save or reload
 // until the user has had a chance to copy unsaved work from this window.
-export function withSessionRecovery(request, { bar, zh, reload }) {
+export function withSessionRecovery(request, { bar, zh: fixedLanguage, reload }) {
+  const chinese = () => fixedLanguage ?? workspaceChinese();
   let trigger;
   return async change => {
     try { return await request(change); }
     catch (error) {
       if (change.kind !== "save" || error?.message !== "stale_session") throw error;
+      const zh = chinese();
       if (!trigger) {
-        trigger = button(zh ? "查看标签页冲突" : "Review tab conflict", () => reviewReload(zh, reload));
+        trigger = button(sessionConflictLabel(zh), () => reviewReload(chinese(), reload));
         trigger.classList.add("demo-session-conflict");
         trigger.setAttribute("aria-haspopup", "dialog");
         bar.append(trigger);
       }
-      throw Error(zh ? "另一窗口已更新标签页，本次更改未保存。" : "Tabs changed in another window. Changes not saved.");
+      // The status bar translates the source again on every locale change.
+      throw Error("Tabs changed in another window. Changes not saved.", { cause: error });
     }
   };
 }
