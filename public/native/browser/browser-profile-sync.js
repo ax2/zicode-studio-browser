@@ -31,7 +31,11 @@ function matchesPreview(request, details) {
 
 function node(tag, text) {
   const element = document.createElement(tag);
-  if (text) element.textContent = t(text);
+  if (text && tag === "label") element.append(node("span", text));
+  else if (text) {
+    element.dataset.i18nText = text;
+    element.textContent = t(text);
+  }
   return element;
 }
 
@@ -79,12 +83,15 @@ function renderChanges(changes) {
 export function showBrowserProfileSync({ profiles, request, onRestore, onClose }) {
   const dialog = node("dialog");
   dialog.className = "browser-tab-search-dialog browser-profile-sync ui-panel";
+  dialog.dataset.i18nAriaLabel = "Browser profile sync";
   dialog.setAttribute("aria-label", t("Browser profile sync"));
   const heading = node("h2", "Browser profile sync");
   const profileLabel = node("label", "Browser profile");
   const target = document.createElement("select");
   target.className = "ui-select";
-  target.add(new Option(t("Default browser profile"), profiles.defaultProfileId));
+  const defaultProfile = node("option", "Default browser profile");
+  defaultProfile.value = profiles.defaultProfileId;
+  target.add(defaultProfile);
   for (const { id, name } of profiles.profiles) {
     const option = new Option(name, id);
     option.setAttribute("translate", "no");
@@ -104,6 +111,18 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   let revision = 0;
   let nextFocus, nextConfirmation;
 
+  let visibleTree;
+  const versionLabels = new Map();
+  function clearPreview() {
+    visibleTree = undefined;
+    preview.replaceChildren();
+  }
+  function refreshLanguage() {
+    for (const [option, prefix] of versionLabels) option.textContent = prefix + t("entries");
+    visibleTree?.refreshLanguage();
+    review?.refreshProfile?.();
+  }
+
   function call(kind, args) {
     return request({ kind, profileId: target.value, ...args });
   }
@@ -111,7 +130,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function discard() {
     const result = review;
     review = null;
-    preview.replaceChildren();
+    clearPreview();
     if (result) {
       await request({ kind: "cancel", reviewId: result.reviewId });
     }
@@ -153,7 +172,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   }
 
   function requireFreshBookmarkSelection(chooser, cause) {
-    preview.replaceChildren();
+    clearPreview();
     nextFocus = chooser;
     throw new Error("Bookmarks changed. Open the bookmark chooser again.", { cause });
   }
@@ -174,7 +193,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         if (kind === "previewBookmarkSend" && (cause?.message ?? cause) === staleReviewMessage) {
           requireFreshBookmarkSelection(retryButton, cause);
         }
-        preview.replaceChildren();
+        clearPreview();
         nextFocus = retryButton;
       }
       throw cause;
@@ -221,19 +240,23 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       try { await request({ kind: "cancel", reviewId }); } catch { /* Keep the original preview error. */ }
       throw cause;
     }
-    if (bookmarkSend) preview.replaceChildren();
+    if (bookmarkSend) clearPreview();
+    visibleTree = bookmarkTree;
     const pending = { kind, reviewId };
     review = pending;
     const peer = checkDevice(peerFingerprint, details.kind);
     const bookmarkSelection = receivingBookmarks ? bookmarkTree : undefined;
     const keepVersion = document.createElement("input");
     keepVersion.type = "checkbox";
-    const information = node("p", "Other device's browser profile");
+    const information = node("p");
     const profile = node("code");
     profile.textContent = peerProfileId;
-    information.append(document.createTextNode(" "), profile);
-    const selected = node("p", "Selected profile");
-    selected.append(document.createTextNode(` · ${target.selectedOptions[0].textContent}`));
+    information.append(node("span", "Other device's browser profile"), " ", profile);
+    const selected = node("p");
+    pending.refreshProfile = () => {
+      selected.textContent = t("Selected profile") + " · " + target.selectedOptions[0].textContent;
+    };
+    pending.refreshProfile();
     const hasChanges = Object.keys(details.linkChanges ?? {}).length > 0;
     const actionTitle = details.restoring
       ? (details.kind === "receive" ? "Restore reviewed settings" : "Restore selected bookmarks")
@@ -247,7 +270,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
           ...(keepVersion.checked ? { keepVersion: true } : {}),
         }, current, retryButton);
         if (!current()) return;
-        preview.replaceChildren();
+        clearPreview();
         const expectedKind = bookmarkSend ? "send" : details.kind;
         if (approved?.kind !== expectedKind ||
             (expectedKind === "send" && (typeof approved.transfer !== "string" || !approved.transfer.trim()))) {
@@ -320,9 +343,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     total.setAttribute("aria-live", "polite");
     total.setAttribute("aria-atomic", "true");
     const label = node("span", "Transfer total including parent folders");
-    label.dataset.i18nText = "Transfer total including parent folders";
     const limitHint = node("span", "Choose fewer bookmarks for this transfer");
-    limitHint.dataset.i18nText = "Choose fewer bookmarks for this transfer";
     function updateCount(selected) {
       const count = choose.countWithParents(selected);
       const over = count > bookmarkTransferLimit;
@@ -331,6 +352,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       reviewBookmarks.disabled = !count || over;
     }
     const choose = createBookmarkSyncTree(tree, { selectable: true, onSelection: updateCount });
+    visibleTree = choose;
     const reviewBookmarks = button("Review bookmarks to send", () => void run(() => reviewOperation("previewBookmarkSend", {
       expectedRevision, bookmarkIds: choose.selection(),
     }, chooser)));
@@ -376,6 +398,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
 
   async function refresh({ confirmation, restoreSettings = false } = {}) {
     // Never leave controls for the old profile next to a newly selected profile.
+    versionLabels.clear();
     content.replaceChildren();
     const at = revision;
     const profileId = target.value;
@@ -468,7 +491,10 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       const versions = node("select");
       versions.className = "ui-select";
       for (const { id, created, count } of items) {
-        versions.add(new Option(`${new Date(created * 1000).toLocaleString()} · ${count} ${t("entries")}`, id));
+        const prefix = new Date(created * 1000).toLocaleString() + " · " + count + " ";
+        const option = new Option(prefix + t("entries"), id);
+        versionLabels.set(option, prefix);
+        versions.add(option);
       }
       versions.onchange = () => discardOnEdit(kind);
       history.append(versions);
@@ -488,7 +514,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
 
   target.onchange = () => { revision++; void run(refresh); };
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
+  window.addEventListener("zicode:locale-changed", refreshLanguage);
   dialog.onclose = () => {
+    window.removeEventListener("zicode:locale-changed", refreshLanguage);
     revision++;
     void discard().catch(() => {});
     dialog.remove();

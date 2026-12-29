@@ -10,7 +10,10 @@ const exclusionLabels = {
 
 function element(tag, label) {
   const node = document.createElement(tag);
-  if (label) node.textContent = t(label);
+  if (label) {
+    node.dataset.i18nText = label;
+    node.textContent = t(label);
+  }
   return node;
 }
 
@@ -69,7 +72,17 @@ export function createBookmarkSyncTree(
   for (const [id, change] of changes) {
     if (!parents.has(id) || !canReview(change, folderIds.has(id))) invalid();
   }
-  const folderIndex = createBookmarkFolderIndex(folders);
+  let folderIndex = createBookmarkFolderIndex(folders);
+  // Reformat paths and accessible names in place so choices and focus survive a locale change.
+  const updates = [];
+  function localize(update) {
+    updates.push(update);
+    update();
+  }
+  function refreshLanguage() {
+    folderIndex = createBookmarkFolderIndex(folders);
+    for (const update of updates) update();
+  }
   const selection = () => [...inputs].filter(([, input]) => input.checked && !input.disabled).map(([id]) => id);
   const reminder = element("div");
   reminder.setAttribute("aria-live", "polite");
@@ -85,7 +98,6 @@ export function createBookmarkSyncTree(
         jump.type = "button";
         jump.className = "ui-button ui-button--secondary";
         const label = element("span", "Review unresolved fields");
-        label.dataset.i18nText = "Review unresolved fields";
         jump.append(label, ` (${missing.length})`);
         jump.onclick = () => {
           missing[0].focus({ preventScroll: true });
@@ -127,11 +139,12 @@ export function createBookmarkSyncTree(
       } else if (change?.kind === "update") {
         title.append(element("strong", "Update this bookmark"));
       }
-      const displayTitle = folderIds.has(entry.id) ? folderIndex.name(entry) : entry.title;
+      const displayTitle = () => folderIds.has(entry.id) ? folderIndex.name(entry) : entry.title;
       if (title.hasChildNodes()) title.append(" ");
       const original = element("bdi");
       original.setAttribute("translate", "no");
-      original.textContent = displayTitle;
+      if (folderIds.has(entry.id)) localize(() => { original.textContent = displayTitle(); });
+      else original.textContent = entry.title;
       title.append(original);
       label.append(title);
       if (entry.url && !change?.url) {
@@ -147,7 +160,7 @@ export function createBookmarkSyncTree(
         for (const [field, key, previous, next] of [
           ["Title", "title", change.previousTitle, change.title],
           ["URL", "url", change.previousUrl, change.url],
-          ["Bookmark location", "destination", folderPath(change.destination?.previous), folderPath(change.destination?.incoming)],
+          ["Bookmark location", "destination", change.destination?.previous, change.destination?.incoming],
         ]) {
           if (next == null) continue;
           if (rename || key === "destination" || change[`${key}Conflict`]) {
@@ -157,26 +170,32 @@ export function createBookmarkSyncTree(
             const choice = element("select");
             choice.className = "ui-select";
             choice.disabled = true;
-            choice.setAttribute("aria-label", `${displayTitle} · ${t(field)}`);
-            choice.add(new Option(t("Choose a value"), ""));
-            choice.add(new Option(t("Keep local value"), "local"));
-            choice.add(new Option(t(restoring ? "Use the saved version" : "Use incoming value"), "incoming"));
+            localize(() => choice.setAttribute("aria-label", displayTitle() + " · " + t(field)));
+            for (const [value, labelKey] of [
+              ["", "Choose a value"], ["local", "Keep local value"],
+              ["incoming", restoring ? "Use the saved version" : "Use incoming value"],
+            ]) {
+              const option = element("option", labelKey);
+              option.value = value;
+              choice.add(option);
+            }
             choice.onchange = updateSelection;
             if (!decisions.has(entry.id)) decisions.set(entry.id, {});
             decisions.get(entry.id)[key] = choice;
             block.append(name, choice);
+            const valueText = value => key === "destination" ? folderPath(value) : value;
             const values = [
-              `${t("Local value")} · ${previous}`,
-              `${t(restoring ? "Saved version" : "Other device")} · ${next}`,
+              () => t("Local value") + " · " + valueText(previous),
+              () => t(restoring ? "Saved version" : "Other device") + " · " + valueText(next),
             ];
-            if (key === "destination" && previous === next) {
-              values.push(t("The paths have identical folder names. Check the destination in the tree before choosing."));
+            if (key === "destination" && valueText(previous) === valueText(next)) {
+              values.push(() => t("The paths have identical folder names. Check the destination in the tree before choosing."));
             }
             const prefix = "bookmark-value-" + randomId();
             const descriptions = values.map((value, index) => {
               const line = element("small");
               line.id = prefix + "-" + index;
-              line.textContent = value;
+              localize(() => { line.textContent = value(); });
               block.append(line);
               return line.id;
             });
@@ -185,7 +204,7 @@ export function createBookmarkSyncTree(
             continue;
           }
           const diff = element("small");
-          diff.textContent = `${t(field)} · ${previous} → ${next}`;
+          localize(() => { diff.textContent = `${t(field)} · ${previous} → ${next}`; });
           label.append(diff);
         }
       }
@@ -229,5 +248,5 @@ export function createBookmarkSyncTree(
     }
     return included.size;
   }
-  return { element: group, selection, approval, countWithParents };
+  return { element: group, selection, approval, countWithParents, refreshLanguage };
 }
