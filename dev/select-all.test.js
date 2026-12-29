@@ -20,6 +20,12 @@ it("selects only the visible sample body from the workspace menu for a reviewed 
   shell.querySelector("script").remove();
   document.body.replaceChildren(...shell.body.children);
   await import("./main.js");
+  expect(network).toHaveBeenCalledTimes(1);
+  expect(network).toHaveBeenCalledWith("/__studio/settings", expect.objectContaining({
+    method: "POST", credentials: "omit", headers: { "X-Studio-Settings": "1" },
+  }));
+  expect(network.mock.calls[0][1].body).toBeUndefined();
+  network.mockClear();
 
   const page = within(document.querySelector(".browser-viewport"));
   (await page.findByRole("button", { name: "开发文档" })).click();

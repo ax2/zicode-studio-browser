@@ -40,11 +40,11 @@ dialog::backdrop {background:#13303d47}
   height:100%; padding:var(--space-5) min(4%, var(--space-5)); overflow:auto; gap:calc(var(--space-2) + var(--space-0-5));
   container-type:inline-size; overflow-wrap:anywhere;
 }
-.demo-page small {font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
+.demo-page small {display:var(--sample-label-display, block); font:600 12px monospace; letter-spacing:.16em; color:var(--accent)}
 .demo-page h1 {font-size:clamp(22px,4vw,38px); line-height:1.35; margin:0; overflow-wrap:anywhere}
-.demo-page p {color:var(--text-secondary); margin:0 0 14px; overflow-wrap:anywhere; max-width:65ch; text-wrap:balance}
+.demo-page p {color:var(--text-secondary); margin:0 0 var(--sample-text-gap, 14px); overflow-wrap:anywhere; max-width:65ch; text-wrap:balance}
 .demo-page div {display:flex; gap:12px; flex-wrap:wrap; justify-content:center}
-.demo-page button {padding:9px 18px; color:var(--accent); font-weight:600}
+.demo-page button {padding:var(--sample-button-padding, 9px) 18px; color:var(--accent); font-weight:600}
 @container (max-width: 16rem) {
   .demo-page :is(div, button, output) {min-width:0; max-width:100%}
   .demo-page button {padding-inline:var(--space-1); white-space:normal}
@@ -72,6 +72,15 @@ dialog::backdrop {background:#13303d47}
   #devbar strong, #lang {order:-1}
   #mode, #notice {flex-basis:100%}
 }
+/* Keep the recovery button in the toolbar when the save error wraps below it. */
+@media (max-width: 50rem) and (max-height: 20rem) {
+  #devbar:has(> .demo-session-conflict) {padding-block:0; column-gap:var(--space-2)}
+  #devbar:has(> .demo-session-conflict) strong {display:none}
+  #devbar:has(> .demo-session-conflict) #lang {order:1}
+  #devbar:has(> .demo-session-conflict) #mode {
+    flex:1 1 0; min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+  }
+}
 /* The offline workspace has no WebView2 file picker. */
 .studio-browser .browser-file-picker-space {display:none}
 .browser-navigation {flex-wrap:wrap}
@@ -96,8 +105,12 @@ dialog::backdrop {background:#13303d47}
   .browser-footer > button {padding-inline:var(--space-1)}
 }
 @media (max-height: 26rem) {
-  .demo-page {padding-block:var(--space-1); gap:var(--space-1)}
-  .demo-page small {display:none}
-  .demo-page p {margin:0}
-  .demo-page > div > button {padding-block:var(--space-1)}
+  /* Inherit the compact layout from the size container so a live resize and
+     a remounted page agree on the available scroll range. */
+  .demo-page {
+    padding-block:var(--space-1); gap:var(--space-1);
+    --sample-label-display:none;
+    --sample-text-gap:0;
+    --sample-button-padding:var(--space-1);
+  }
 }
