@@ -2,6 +2,7 @@ import { t, randomId } from "../studio-browser-sdk.js";
 import { setCaptureLabel as setLabel } from "./browser-capture-status.js";
 import { showBrowserComparisonEvidence } from "./browser-comparison-evidence.js";
 import { comparisonTabDetails, createComparisonTabLabels } from "./browser-comparison-tabs.js";
+import { setupComparisonPicker } from "./browser-comparison-picker.js";
 
 const maxPeers = 2;
 const textLimit = 12000;
@@ -44,7 +45,7 @@ export function createBrowserCompare({
   if (!peers.length) hint.tabIndex = -1;
   panel.append(hint);
 
-  let pending = null, review;
+  let pending = null, review, picker;
   function setExpanded(expanded) {
     if (expanded === !panel.hidden) return;
     const restoreFocus = !expanded && panel.contains(document.activeElement);
@@ -53,7 +54,10 @@ export function createBrowserCompare({
     if (expanded) {
       tabLabels.refresh();
       review?.refreshLanguage();
-      (panel.querySelector("input") ?? hint).focus();
+      if (picker) {
+        picker.refresh();
+        picker.focus();
+      } else (panel.querySelector("input") ?? hint).focus();
     } else {
       if (restoreFocus) button.focus({ preventScroll: true });
       if (pending && pending.trigger === read) cancelWork();
@@ -74,7 +78,7 @@ export function createBrowserCompare({
       if (input.matches(":focus-visible")) label.scrollIntoView?.({ block: "nearest" });
     });
     label.append(input, detail); choices.append(label);
-    return { input, source };
+    return { input, source, label };
   });
   const status = document.createElement("p"); status.setAttribute("role", "status");
   const preview = document.createElement("div"); preview.className = "browser-compare-preview";
@@ -90,6 +94,7 @@ export function createBrowserCompare({
   if (prepare) toolbar.append(draft);
   toolbar.append(cancel);
   panel.append(choices, toolbar);
+  picker = setupComparisonPicker({ choices, inputs, getTabs, limit: maxPeers, read });
   if (direct) panel.append(direct.notice);
   panel.append(status, preview);
   const selectionOnlyTabs = new Set();
@@ -117,6 +122,7 @@ export function createBrowserCompare({
     cancel.hidden = !pending;
     cancel.classList.toggle("hidden", cancel.hidden);
     for (const { input } of inputs) input.disabled = blocked || (!input.checked && count >= maxPeers);
+    picker?.update(blocked);
   }
   function clearReview() {
     watchedSources = undefined;
@@ -126,7 +132,7 @@ export function createBrowserCompare({
     update();
   }
   function checkSources() {
-    tabLabels.refresh();
+    if (tabLabels.refresh()) picker?.refresh();
     review?.refreshLanguage();
     if (!watchedSources || sourcesCurrent(watchedSources)) return true;
     const focused = document.activeElement;

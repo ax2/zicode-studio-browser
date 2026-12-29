@@ -152,6 +152,10 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-capture-dialog:has(> .browser-compare:not([hidden])) > :is(.browser-capture-text, .browser-capture-links, .browser-capture-tables, .browser-capture-media, .browser-capture-frames),
 .browser-capture-dialog:has(> .browser-compare:not([hidden])) .browser-capture-prepare { display: none; }
 .browser-compare { min-width: 0; margin-block-start: var(--space-3); padding: var(--space-2); border: 1px solid var(--border); }
+.browser-compare-search { inline-size: 100%; margin-block-end: var(--space-2); }
+.browser-compare-search[hidden], .browser-compare-choices label[hidden] { display: none; }
+.browser-compare-filter { justify-content: space-between; margin-block-end: var(--space-2); }
+.browser-compare-filter span { font-size: var(--font-size-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
 .browser-compare-choices { max-block-size: min(25vh, calc(var(--space-12) * 4)); overflow: auto; margin-block-end: var(--space-2); }
 .browser-compare-choices label { display: flex; align-items: start; gap: var(--space-2); margin-block: var(--space-1); }
 .browser-compare-choices label > input { flex-shrink: 0; }
