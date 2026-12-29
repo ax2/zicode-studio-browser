@@ -86,6 +86,21 @@ it("resolves an encoded section fragment to the first included block, never a hi
   expect(navigate).not.toHaveBeenCalled();
 });
 
+it.each([
+  '<menu><li><a href="/settings">Settings</a></li></menu>',
+  '<div role="menu"><a role="menuitem" href="/settings">Settings</a></div>',
+  '<div role="menubar"><a role="menuitem" href="/settings">Settings</a></div>',
+])("anchors a section to its first article block after %s", menu => {
+  const page = extract(`
+    <p><a href="#route">Route</a></p>
+    <section id="route">${menu}<h2>River walk</h2></section>`);
+  expect(page.blocks.map(block => block.text)).toEqual(["Route", "River walk"]);
+  const { root, link, navigate } = openReader(page);
+  link("Route").click();
+  expect(document.activeElement).toBe(root.querySelector("h2"));
+  expect(navigate).not.toHaveBeenCalled();
+});
+
 it("does not move an ambiguous outer target onto a later paragraph", () => {
   const page = extract(`
     <section id="outer"><h2 id="explicit">Part</h2><p>Text</p></section>
