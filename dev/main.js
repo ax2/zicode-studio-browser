@@ -1,3 +1,4 @@
+import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-settings";
 import "../public/native/browser/browser-app.css";
 import "../public/native/browser/browser-downloads.css";
 import "./shell.css";
@@ -10,8 +11,13 @@ import { withSessionRecovery } from "./session-recovery.js";
 import { sampleLinks, sampleText, selectableSample, offlineDrafts } from "./samples.js";
 import { createSampleView } from "./sample-find.js";
 
+const studio = await loadStudioSettings();
+if (studio.theme) {
+  document.documentElement.dataset.theme = studio.theme;
+  document.documentElement.style.colorScheme = ["night", "midnight", "dawn"].includes(studio.theme) ? "dark" : "light";
+}
 const persistent = import.meta.env.MODE === "native";
-const zh = new URLSearchParams(location.search).get("lang") !== "en";
+const zh = (new URLSearchParams(location.search).get("lang") ?? studio.locale) !== "en";
 setLocale(zh ? "zh-CN" : "en");
 document.documentElement.lang = zh ? "zh-CN" : "en";
 const byId = id => document.getElementById(id);
@@ -68,3 +74,6 @@ const app = setupBrowserApp({
 });
 app.renderContent(byId("app"));
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());
+
+const removeSettings = addStudioSettingsButton(document.querySelector("#devbar"));
+import.meta.hot?.dispose(removeSettings);

@@ -125,3 +125,35 @@ it("limits long text input and adds only one paragraph break around visible inde
   expect(blocks).toEqual([{ kind: "quote", text: "A\nNext" }]);
   expect(truncated).toBe(true);
 });
+
+it("requires a matching Space press on the same multiline link and ignores composition", () => {
+  const link = createReaderLink("River\nroute");
+  const click = vi.fn();
+  link.addEventListener("click", click);
+  const press = (type, key, options) =>
+    link.dispatchEvent(new KeyboardEvent(type, { key, cancelable: true, ...options }));
+  document.body.append(link);
+  try {
+    link.focus();
+    press("keyup", " ");
+    press("keydown", " ");
+    link.blur();
+    link.focus();
+    press("keydown", " ", { repeat: true });
+    press("keyup", " ");
+    expect(click).not.toHaveBeenCalled();
+
+    expect(press("keydown", "Enter", { isComposing: true })).toBe(true);
+    press("keydown", " ", { isComposing: true });
+    press("keyup", " ");
+    expect(click).not.toHaveBeenCalled();
+
+    press("keydown", " ");
+    press("keydown", " ", { repeat: true });
+    press("keyup", " ");
+    press("keyup", " ");
+    expect(click).toHaveBeenCalledOnce();
+  } finally {
+    link.remove();
+  }
+});

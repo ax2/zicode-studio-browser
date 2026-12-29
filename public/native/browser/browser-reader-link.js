@@ -12,13 +12,19 @@ export function createReaderLink(label) {
 
   control.tabIndex = 0;
   control.setAttribute("role", "button");
+  let spacePressed = false;
+  control.addEventListener("blur", () => { spacePressed = false; });
   control.addEventListener("keydown", event => {
-    if (event.key !== "Enter" && event.key !== " ") return;
+    if (event.isComposing || event.defaultPrevented || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
-    if (event.key === "Enter" && !event.repeat) control.click();
+    if (event.repeat) return;
+    if (event.key === "Enter") control.click();
+    else spacePressed = true;
   });
   control.addEventListener("keyup", event => {
-    if (event.key === " " && event.target === document.activeElement) control.click();
+    if (event.key !== " " || !spacePressed) return;
+    spacePressed = false;
+    if (!event.isComposing && !event.defaultPrevented && document.activeElement === control) control.click();
   });
   return control;
 }

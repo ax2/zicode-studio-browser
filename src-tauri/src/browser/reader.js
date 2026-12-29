@@ -1,5 +1,5 @@
 (() => {
-  const skip = 'nav,aside,footer,form,button,input,textarea,select,script,style,noscript,template,iframe,dialog,[contenteditable],[hidden],[inert],[aria-hidden="true"],[role="navigation"],[role="complementary"],[role="banner"],[role="contentinfo"]';
+  const skip = 'nav,menu,aside,footer,form,button,input,textarea,select,script,style,noscript,template,iframe,dialog,[contenteditable],[hidden],[inert],[aria-hidden="true"],[role="navigation"],[role="menu"],[role="menubar"],[role="complementary"],[role="banner"],[role="contentinfo"]';
   const blocks = 'h1,h2,h3,h4,h5,h6,p,pre,blockquote,li,figcaption,dt,dd,div,section,article,main,td,th';
   const visible = element => !element.closest(skip) && element.getClientRects().length > 0 &&
     element.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false;
@@ -26,6 +26,22 @@
     let current, lineBlock, buffer = '', size = 0, visited = 0, truncated = false;
     let cells = 0, rowHasText = false;
     let links = [], linkCount = 0;
+    const started = new WeakSet();
+    function fragmentFor(block) {
+      // A container can name only its first included block. When ids compete,
+      // prefer the block itself, then its nearest section, never a later sibling.
+      let target;
+      for (let owner = block; owner && !started.has(owner); owner = owner.parentElement) {
+        started.add(owner);
+        if (!target && owner.id && (owner === block || owner.matches('section,article,main,div,[role="main"]'))) {
+          target = owner;
+        }
+        if (owner === root) break;
+      }
+      if (target && target.id.length <= 512 && document.getElementById(target.id) === target && visible(target)) {
+        return target.id;
+      }
+    }
     function flush() {
       if (!current) return;
       const type = kind(current);
@@ -38,9 +54,10 @@
           end: Math.min(link.end, end) - start,
           url: link.url,
         })).filter(link => link.start < link.end);
+        const fragment = captureLinks && fragmentFor(current);
         sections.push({
           kind: type, text,
-          ...(captureLinks && current.id && current.id.length <= 512 ? { fragment: current.id } : {}),
+          ...(fragment ? { fragment } : {}),
           ...(visibleLinks.length ? { links: visibleLinks } : {}),
         });
       }
@@ -127,7 +144,10 @@
   }
   const root = article && (!main || (articleSize >= 120 && articleSize >= mainSize / 2)) ? article : main ?? document.body;
   const { sections, truncated } = read(root, 64000, 20000, 400, true);
-  const heading = sections[0]?.kind === 'h1' && sections[0].text.length <= 512 ? sections.shift().text : '';
+  const first = sections[0];
+  const heading = first?.kind === 'h1' && first.text.length <= 512 ? first.text : '';
+  // Keep the original block when the plain title string cannot carry its links or target.
+  if (heading && !first.fragment && !first.links) sections.shift();
   const title = heading || document.title.trim().slice(0, 512).replace(/[\uD800-\uDBFF]$/, '');
   return { url: location.href, title, blocks: sections, truncated };
 })()
