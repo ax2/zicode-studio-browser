@@ -139,7 +139,7 @@ function browserAnalysisNoteContent(source, analysis, capture) {
   ].filter(Boolean).join("\n\n");
 }
 
-export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTarget, gateway, analysis }) {
+export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTarget, gateway, analysis, beginSave }) {
   const initial = getTarget(), scene = initial?.sceneId, workspace = initial?.workspaceId;
   const current = () => isCurrent() && getTarget()?.sceneId === scene && getTarget()?.workspaceId === workspace;
   const validId = id => typeof id === "string" && Boolean(id.trim());
@@ -147,11 +147,12 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
   const uncertain = () => new Error(t("The save result is uncertain. Check the destination notebook before retrying."));
   const created = new Map();
   let listed, pending = false, saved = null;
-  const checkDestination = () => {
+  const checkDestination = ownsPage => {
     if (!scene || !workspace || !current()) throw destinationChanged();
+    if (ownsPage && !ownsPage()) throw new Error(t("Saving stopped when you left Browser. Review the draft and save again."));
   };
-  const check = async () => {
-    checkDestination();
+  const checkPage = async ownsPage => {
+    checkDestination(ownsPage);
     if (analysis) return;
     const fresh = await readCurrent();
     if (!current() || fresh.tab !== capture.tab || fresh.page.url !== capture.page.url || fresh.documentRevision !== capture.documentRevision) {
@@ -178,6 +179,8 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
       if (pending) throw new Error(t("Saving…"));
       pending = true;
       try {
+        // A quick return to the same tab must not resume an earlier save.
+        const ownsPage = beginSave?.();
         const analysisSource = analysis && browserAnalysisPageSource(capture, analysis);
         const content = analysisSource ? browserAnalysisNoteContent(analysisSource, analysis, capture)
           : browserNoteContent(capture, selectionOnly, attachments);
@@ -187,10 +190,11 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
           throw destinationChanged();
         }
         if (notebookId === null && (!notebookTitle || [...notebookTitle].length > 200)) throw new Error(t("Enter a notebook title of up to 200 characters."));
-        await check();
+        await checkPage(ownsPage);
         if (notebookId === null) {
           notebookId = created.get(notebookTitle);
           if (!notebookId) {
+            checkDestination(ownsPage);
             const result = await gateway.createNotebook(scene, workspace, { title: notebookTitle, icon: "🌐" });
             const notebook = result?.notebook;
             if (!validId(notebook?.id) || listed?.has(notebook.id) ||
@@ -199,9 +203,9 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
             created.set(notebookTitle, notebookId);
           }
           // Notebook creation is async: do not write a page that navigated in the meantime.
-          await check();
+          await checkPage(ownsPage);
         }
-        checkDestination();
+        checkDestination(ownsPage);
         const tags = analysis ? ["web-clip", "browser-analysis"] : ["web-clip"];
         const source = { url: capture.page.url, capturedAt: analysisSource?.capturedAt ?? capture.capturedAt,
           documentRevision: capture.documentRevision };
