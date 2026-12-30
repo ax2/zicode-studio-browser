@@ -1,5 +1,5 @@
 import { randomId, t } from "../studio-browser-sdk.js";
-import { bookmarkFolderLabel, createBookmarkFolderIndex, orderBookmarkRows } from "./browser-bookmarks-data.js";
+import { bookmarkFolderLabel, bookmarkUrlError, createBookmarkFolderIndex, orderBookmarkRows } from "./browser-bookmarks-data.js";
 
 const exclusionLabels = {
   changedOnBothDevices: "Both devices changed the same field. This bookmark will stay unchanged.",
@@ -115,11 +115,11 @@ export function createBookmarkSyncTree(
     }
     onSelection(selected);
   }
-  let rendered = 0;
+  const ordered = [];
   function children(parent) {
     const list = element("ul");
     for (const entry of (entries.get(parent) ?? []).sort(orderBookmarkRows)) {
-      rendered++;
+      ordered.push(entry);
       const row = element("li");
       const label = element(selectable ? "label" : "div");
       if (selectable) {
@@ -227,7 +227,7 @@ export function createBookmarkSyncTree(
     group.append(children(null));
     if (decisions.size) group.append(reminder);
     // Duplicates are rejected above, so any unreachable row means a broken parent or cycle.
-    if (rendered !== parents.size) invalid();
+    if (ordered.length !== parents.size) invalid();
   } else {
     group.append(element("p", "This browser window has no bookmarks."));
   }
@@ -245,7 +245,7 @@ export function createBookmarkSyncTree(
     return result;
   }
   // The host includes ancestors implicitly. Only explicit checks belong in the request.
-  function countWithParents(selected) {
+  function withParents(selected) {
     const included = new Set();
     for (let id of selected) {
       while (id != null && !included.has(id)) {
@@ -253,7 +253,25 @@ export function createBookmarkSyncTree(
         id = parents.get(id);
       }
     }
-    return included.size;
+    return included;
   }
-  return { element: group, selection, approval, countWithParents, refreshLanguage };
+  const countWithParents = selected => withParents(selected).size;
+
+  // Compare the displayed order, not absolute positions: omitted siblings may leave gaps.
+  function transferRows(selected) {
+    const included = selected && withParents(selected);
+    return ordered.filter(entry => !included || included.has(entry.id)).map(entry => {
+      const folder = folderIds.has(entry.id);
+      let url = null;
+      if (!folder) {
+        if (bookmarkUrlError(entry.url)) invalid();
+        const address = new URL(entry.url);
+        // Strip local-only information from the expectation, never from the returned preview.
+        if (included) address.search = address.hash = "";
+        url = address.href;
+      }
+      return [entry.id, parents.get(entry.id), folder, entry.title, url];
+    });
+  }
+  return { element: group, selection, approval, countWithParents, transferRows, refreshLanguage };
 }
