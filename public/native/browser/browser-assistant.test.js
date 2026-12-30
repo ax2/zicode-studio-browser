@@ -1883,6 +1883,65 @@ it("chooses individual structured tables and freezes the checked range before se
   expect(payload.text).toContain(second.caption);
 });
 
+it.each(["page check", "before creation", "new notebook", "second check", "submitted note"])(
+  "keeps the note draft across Browser reactivation during %s without starting a late write", async stage => {
+    const pending = Promise.withResolvers();
+    const paused = Promise.withResolvers();
+    const pause = () => { paused.resolve(); return pending.promise; };
+    const existing = stage === "page check" || stage === "submitted note";
+    const books = existing ? [{ id: "book", title: "Research" }] : [];
+    let reads = 0, created = 0;
+    const writes = [];
+    vi.stubGlobal("fetch", async (url, options) => {
+      if (url.pathname === "/v2/notes") return Response.json({ snapshot: { notebooks: books } });
+      if (url.pathname === "/v2/notes/notebooks") {
+        created++;
+        if (stage === "new notebook") await pause();
+        return Response.json({ notebook: { id: "book" } });
+      }
+      if (url.pathname !== "/v2/notes/create") throw Error("Unexpected note request");
+      writes.push(JSON.parse(options.body));
+      if (stage === "submitted note") await pause();
+      return Response.json({ note: { ...writes.at(-1), id: "saved-note" } });
+    });
+    const { host, assistant } = await openControlledAssistant({
+      handoff: vi.fn(), target: browserComparisonSession,
+      capturePage: async source => {
+        reads++;
+        if ((["page check", "before creation"].includes(stage) && reads === 2) || (stage === "second check" && reads === 3)) await pause();
+        return source;
+      },
+    });
+    const panel = within(assistant);
+    panel.getByRole("button", { name: "Save to Notes" }).click();
+    const save = await panel.findByRole("button", { name: "Save page to notebook" });
+    await waitFor(() => expect(save.disabled).toBe(false));
+    const title = panel.getByRole("textbox", { name: "Note title" });
+    title.value = "Retain my draft";
+    save.click();
+    const submitted = stage === "submitted note";
+    await paused.promise;
+    if (stage === "new notebook") await app.canDeactivate();
+    else app.deactivate();
+    app.renderContent(host);
+    pending.resolve();
+    const opened = () => panel.queryByRole("button", { name: "Open saved note" });
+    await waitFor(() => expect(!save.matches(":disabled") || opened() !== null).toBe(true));
+    expect(title.value).toBe("Retain my draft");
+    if (!submitted) {
+      expect(writes).toHaveLength(0);
+      if (stage === "before creation") expect(created).toBe(0);
+      expect(reads).toBe(stage === "second check" ? 3 : 2);
+      expect(assistant.textContent).toContain("Saving stopped when you left Browser. Review the draft and save again.");
+      save.click();
+    }
+    await waitFor(() => expect(opened()).toBeTruthy());
+    expect(created).toBe(existing ? 0 : 1);
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toMatchObject({ title: title.value, notebookId: "book" });
+  },
+);
+
 it("uses the checked tables for a saved note and a separately prepared Chat draft", async () => {
   const inventory = { caption: "Inventory", firstRowHeader: true, rows: [["Part", "Count"], ["A", "7"]] };
   const orders = { caption: "Orders", firstRowHeader: true, rows: [["Month", "Orders"], ["June", "5"]] };

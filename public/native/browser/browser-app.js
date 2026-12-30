@@ -1993,7 +1993,7 @@ export function setupBrowserApp(options = {}) {
     captureElement = showBrowserCapture(capture, onDismiss, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
       capture, isCurrent: () => isPreparing() && ownsQuestion(), getTarget, handoff: onPrepareDraft, onHandoff, attachments, openConversation,
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
-    }) : undefined, (isOpen, analysis) => createBrowserNoteWriter({ capture, getTarget, analysis,
+    }) : undefined, (isOpen, analysis) => createBrowserNoteWriter({ capture, getTarget, analysis, beginSave: libraryOwner,
       isCurrent: () => isOpen() && isCurrent(), gateway: new NotesGateway(),
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
     }), comparison, Boolean(openConversation), { host: assistant, trigger: read, modelActions, verifyPage, analysisArtifacts, recognizeImage, previewImage, questionDraft });
