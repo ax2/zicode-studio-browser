@@ -1280,26 +1280,7 @@ export function setupBrowserApp(options = {}) {
       },
       userAgentSettings: createBrowserUserAgentSettings(control),
       proxySettings: createBrowserProxySettings(control),
-      profileSync: returnFocus => act(async () => {
-        if (tabSearch || surfaceUnavailable() || root.hasAttribute("data-private-browser")) return;
-        const request = value => control({ kind: "profileSync", request: value });
-        const profiles = await request({ kind: "profiles" });
-        const available = () => !tabSearch && !surfaceUnavailable();
-        if (!available()) return;
-        await hide(true, available);
-        if (available()) tabSearch = showBrowserProfileSync({ profiles, request, onRestore: async profileId => {
-          if (profileId !== profiles.currentProfileId) return;
-          const state = await invoke("browser_get_state");
-          searchSettings.initialize(state.searchEngine, state.customSearchTemplate);
-          verticalTabs = state.verticalTabs === true;
-          placeTabStrip();
-          if (visible) paint();
-        }, onClose: () => {
-          tabSearch = null;
-          if (!surfaceUnavailable()) returnFocus.focus({ preventScroll: true });
-          void run(syncSurface);
-        } });
-      }),
+      profileSync: openProfileSync,
       profileBackup: returnFocus => act(async () => {
         if (tabSearch || surfaceUnavailable() || root.hasAttribute("data-private-browser")) return;
         const request = value => control({ kind: "profileSettings", request: value });
@@ -1507,6 +1488,37 @@ export function setupBrowserApp(options = {}) {
         tabSearch = null;
         if (visible) { tabStripControls.focusTab(id); void run(syncSurface); }
       },
+    });
+  }
+  function openProfileSync(returnFocus) {
+    const generation = panelGeneration;
+    const available = () => generation === panelGeneration && !tabSearch && !surfaceUnavailable() &&
+      !root.hasAttribute("data-private-browser");
+    return act(async () => {
+      if (!available()) return;
+      const request = value => control({ kind: "profileSync", request: value });
+      let profiles;
+      try {
+        profiles = await request({ kind: "profiles" });
+        if (!available()) return;
+        await hide(true, available);
+      } catch (error) {
+        if (available()) throw error;
+        return;
+      }
+      if (!available()) return syncSurface();
+      tabSearch = showBrowserProfileSync({ profiles, request, onRestore: async profileId => {
+        if (profileId !== profiles.currentProfileId) return;
+        const state = await invoke("browser_get_state");
+        searchSettings.initialize(state.searchEngine, state.customSearchTemplate);
+        verticalTabs = state.verticalTabs === true;
+        placeTabStrip();
+        if (visible) paint();
+      }, onClose: () => {
+        tabSearch = null;
+        if (available()) returnFocus.focus({ preventScroll: true });
+        void run(syncSurface);
+      } });
     });
   }
   function queueTabSearch(options, fromPage = false, shortcutAvailable) {

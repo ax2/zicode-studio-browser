@@ -41,7 +41,7 @@ async function mount({
   readUrl = async () => ({ url: tab.url }),
   readPanel = async (_name, value) => value,
   takePreview = async () => "data:image/jpeg;base64,AA==",
-  documentRevision, readSelection, translate,
+  documentRevision, readSelection, translate, profileSync,
   openDeveloperTools = async () => ({}),
   printPage = async () => ({}),
 } = {}) {
@@ -56,6 +56,7 @@ async function mount({
     if (control?.kind === "status") return { surfaceRevision: 0, tabs: [{ ...tab, documentRevision }] };
     if (control?.kind === "url") return readUrl();
     if (control?.kind === "snapshot") return takePreview();
+    if (control?.kind === "profileSync") return profileSync(control.request);
     if (control?.kind === "printPage") return printPage();
     if (control?.kind === "openDeveloperTools") return openDeveloperTools();
     if (control?.kind === "downloads") return readPanel("Downloads", downloads);
@@ -366,6 +367,63 @@ it.each(["menu", "page shortcut"])("drops a pending tab search from the %s after
   expect(document.activeElement).toBe(getByRole(fresh, "searchbox"));
   getByRole(fresh, "button", { name: t("Close") }).click();
   await waitFor(() => expect(fresh.isConnected).toBe(false));
+});
+
+it.each(["queued", "profiles", "failure", "snapshot"])("drops profile sync after leaving Browser during %s", async stage => {
+  const pending = Promise.withResolvers();
+  const profiles = { defaultProfileId: "a", currentProfileId: "a", profiles: [] };
+  const profileSync = vi.fn(async ({ kind }) => kind === "profiles" ? profiles : { deviceFingerprint: "local", card: "sample" });
+  if (stage === "profiles" || stage === "failure") profileSync.mockImplementationOnce(() => pending.promise);
+  const readUrl = vi.fn(() => pending.promise);
+  const takePreview = vi.fn().mockResolvedValue("data:image/jpeg;base64,AA==");
+  if (stage === "snapshot") takePreview.mockImplementationOnce(() => pending.promise);
+  const h = await mount({ readUrl, takePreview, profileSync });
+  if (stage === "queued") {
+    document.querySelector(".browser-bookmark-toggle").click();
+    await waitFor(() => expect(readUrl).toHaveBeenCalledOnce());
+  }
+  h.open("Browser profile sync");
+  if (stage !== "queued") await waitFor(() => expect(stage === "snapshot" ? takePreview : profileSync).toHaveBeenCalledOnce());
+  await h.leave();
+  await h.returnToBrowser();
+  const address = getByRole(document.body, "textbox", { name: t("Web address") });
+  fireEvent.input(address, { target: { value: "still editing" } });
+  address.focus();
+  if (stage === "failure") pending.reject(new Error("Old profile lookup failed"));
+  else if (stage === "queued") pending.resolve({ url: tab.url });
+  else pending.resolve(stage === "snapshot" ? "data:image/jpeg;base64,AA==" : profiles);
+  await app.finishWindowWrites();
+  expect(profileSync).toHaveBeenCalledTimes(stage === "queued" ? 0 : 1);
+  expect(queryByRole(document.body, "dialog", { name: t("Browser profile sync") })).toBeNull();
+  expect(document.body.textContent).not.toContain("Old profile lookup failed");
+  expect(document.activeElement).toBe(address);
+  expect(address.value).toBe("still editing");
+
+  h.open("Browser profile sync");
+  const fresh = await waitFor(() => panel("Browser profile sync"));
+  await waitFor(() => expect(fresh.textContent).toContain("local"));
+  expect(profileSync).toHaveBeenLastCalledWith({ kind: "state", profileId: "a" });
+});
+
+it("reports a current profile lookup failure and ignores delayed close focus after a retry", async () => {
+  const profileSync = vi.fn().mockRejectedValueOnce(new Error("Current profile lookup failed"))
+    .mockResolvedValueOnce({ defaultProfileId: "a", currentProfileId: "a", profiles: [] })
+    .mockResolvedValue({ deviceFingerprint: "local", card: "sample" });
+  const h = await mount({ profileSync });
+  h.open("Browser profile sync");
+  await app.finishWindowWrites();
+  expect(document.body.textContent).toContain("Current profile lookup failed");
+  h.open("Browser profile sync");
+  const dialog = await waitFor(() => panel("Browser profile sync"));
+  // Native dialog.close() clears the open flag before dispatching the close event.
+  Object.defineProperty(dialog, "close", { value() { this.open = false; } });
+  await h.leave();
+  await h.returnToBrowser();
+  const address = getByRole(document.body, "textbox", { name: t("Web address") });
+  address.focus();
+  dialog.dispatchEvent(new Event("close"));
+  expect(dialog.isConnected).toBe(false);
+  expect(document.activeElement).toBe(address);
 });
 
 it.each(["menu", "page shortcut"])("drops the %s tab search queued before leaving Browser", async trigger => {
