@@ -486,12 +486,31 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const receive = reviewButton("Review received settings", "previewReceive", () => ({ transfer: transfer.value.trim() }));
     const revoke = reviewButton("Review revocation", "previewRevoke");
     function appendVersions(items, label, action, kind) {
-      if (!items?.length) return;
+      if (items == null) return;
+      const historyItems = Array.isArray(items) ? items : [];
+      // The preview request carries only the ID. Neither copy of a duplicate is unambiguous.
+      const ids = new Set(), duplicates = new Set();
+      for (const item of historyItems) {
+        if (ids.has(item?.id)) duplicates.add(item?.id);
+        ids.add(item?.id);
+      }
+      const available = historyItems.filter(item =>
+        typeof item?.id === "string" && item.id.trim() && !duplicates.has(item.id) &&
+        Number.isSafeInteger(item.count) && item.count >= 0 &&
+        Number.isSafeInteger(item.created) && Number.isFinite(new Date(item.created * 1000).getTime()));
+      if (available.length !== items.length || !Array.isArray(items)) {
+        content.append(node("p", kind === "previewBookmarkHistory"
+          ? "Some local bookmark versions are unavailable."
+          : "Some local settings versions are unavailable."));
+      }
+      if (!available.length) return;
       const history = node("label", label);
       const versions = node("select");
       versions.className = "ui-select";
-      for (const { id, created, count } of items) {
-        const prefix = new Date(created * 1000).toLocaleString() + " · " + count + " ";
+      for (const [index, { id, created, count }] of available.entries()) {
+        // Same-second saves can have the same count. Keep the host's order across locale changes.
+        const number = available.length > 1 ? "#" + (index + 1) + " · " : "";
+        const prefix = number + new Date(created * 1000).toLocaleString() + " · " + count + " ";
         const option = new Option(prefix + t("entries"), id);
         versionLabels.set(option, prefix);
         versions.add(option);

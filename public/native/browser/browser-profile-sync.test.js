@@ -1250,6 +1250,63 @@ it("only saves versions by choice and requires reviewed entries to restore a loc
   expect(requests).toContainEqual(expect.objectContaining({ kind: "approve", reviewId: "previewBookmarkHistory", bookmarkIds: ["item"] }));
 });
 
+it.each(["bookmark", "settings"])("distinguishes same-second %s versions and discards the exact old preview", async type => {
+  const bookmarks = type === "bookmark";
+  const list = bookmarks ? "bookmarkHistory" : "settingHistory";
+  const operation = bookmarks ? "previewBookmarkHistory" : "previewSettingHistory";
+  const history = ["first", "second"].map(id => ({ id, created: 1700000000, count: 2 }));
+  const { screen, requests } = await openSync(({ kind, snapshot, profileId }) => {
+    if (kind === "state") return { ...senderState(), [list]: history };
+    if (kind === "cancel") return;
+    return {
+      profileId, reviewId: snapshot, peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: bookmarks
+        ? { kind: "receiveBookmarks", restoring: true, tree: { folders: [], bookmarks: [bookmark("guide", snapshot, 0)] } }
+        : { kind: "receive", restoring: true, changes: [{ field: "userAgent", value: snapshot }] },
+    };
+  });
+  const versions = await screen.findByRole("combobox", { name: "Local " + type + " versions" });
+  const labels = () => Array.from(versions.options, option => option.textContent);
+  expect(labels()).toEqual([expect.stringMatching(/^#1 · .*2 entries$/), expect.stringMatching(/^#2 · .*2 entries$/)]);
+  const preview = screen.getByRole("button", { name: "Preview " + type + " version" });
+  fireEvent.change(versions, { target: { value: "second" } });
+  setLocale("zh-CN");
+  expect(versions.value).toBe("second");
+  expect(labels()[1]).toMatch(/^#2 · .*2 项$/);
+  preview.click();
+  const review = await screen.findByRole("button", { name: t(bookmarks ? "Restore selected bookmarks" : "Restore reviewed settings") });
+  expect(review.disabled).toBe(true);
+  fireEvent.change(versions, { target: { value: "first" } });
+  expect(review.isConnected).toBe(false);
+  expect(requests.filter(item => item.kind === operation).map(item => item.snapshot)).toEqual(["second"]);
+  expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "second" });
+});
+
+it("keeps a valid bookmark version available without offering damaged or ambiguous snapshots", async () => {
+  const valid = { id: "good", created: 1700000000, count: 2 };
+  const duplicate = { ...valid, id: "duplicate" };
+  const { screen, requests } = await openSync(({ kind }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [
+      duplicate, { ...duplicate, created: 1690000000 }, null, { ...valid, id: " " },
+      { ...valid, id: "invalid-time", created: 1e15 }, { ...valid, id: "bad-count", count: -1 }, valid,
+    ] };
+    throw new Error("This bookmark version is unavailable. Review another version.");
+  });
+  const versions = await screen.findByRole("combobox", { name: "Local bookmark versions" });
+  expect(Array.from(versions.options, option => option.value)).toEqual(["good"]);
+  expect(screen.getByText("Some local bookmark versions are unavailable.")).toBeTruthy();
+  screen.getByRole("button", { name: "Preview bookmark version" }).click();
+  await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "previewBookmarkHistory", snapshot: "good", profileId: source }));
+});
+
+it("keeps the other sync controls usable when no bookmark version can be identified", async () => {
+  const { screen, requests } = await openSync(() => ({ ...senderState(), bookmarkHistory: [{ created: 1700000000, count: 1 }] }));
+  await screen.findByRole("button", { name: "Review received settings" });
+  expect(screen.queryByRole("button", { name: "Preview bookmark version" })).toBeNull();
+  expect(screen.getByText("Some local bookmark versions are unavailable.")).toBeTruthy();
+  expect(requests.map(request => request.kind)).toEqual(["profiles", "state"]);
+});
+
 it("shows local settings versions and discards the previous review when switching versions", async () => {
   const { screen, requests } = await openSync(({ kind, snapshot }) => {
     if (kind === "state") return { ...senderState(), settingHistory: [
