@@ -127,6 +127,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     return request({ kind, profileId: target.value, ...args });
   }
 
+  // Cancelling a previous review can outlive the dialog that requested its replacement.
+  function profileContext() {
+    const at = revision, profileId = target.value;
+    return { profileId, current: () => dialog.open && at === revision && target.value === profileId };
+  }
+
   async function discard() {
     const result = review;
     review = null;
@@ -203,10 +209,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function reviewOperation(kind, args, retryButton) {
     // Keep the sender choices visible until the Host returns a valid preview.
     const bookmarkSend = kind === "previewBookmarkSend";
+    const { profileId, current } = profileContext();
     if (!bookmarkSend) await discard();
-    const at = revision;
-    const expectedProfile = target.value;
-    const current = () => dialog.open && at === revision && target.value === expectedProfile;
+    if (!current()) return;
     let result;
     try {
       result = await call(kind, args);
@@ -217,7 +222,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       throw cause;
     }
     if (!result?.reviewId) throw new Error("Browser sync preview is unavailable");
-    if (!current() || result.profileId !== expectedProfile) {
+    if (!current() || result.profileId !== profileId) {
       await request({ kind: "cancel", reviewId: result.reviewId });
       return;
     }
@@ -336,8 +341,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   }
 
   async function showBookmarkCatalog(chooser) {
+    const { current } = profileContext();
     await discard();
-    const { revision: expectedRevision, tree } = await call("bookmarkCatalog");
+    if (!current()) return;
+    const catalog = await call("bookmarkCatalog");
+    if (!current()) return;
+    const { revision: expectedRevision, tree } = catalog;
     const total = node("p");
     total.id = "bookmark-transfer-count-" + randomId();
     total.setAttribute("aria-live", "polite");
@@ -363,11 +372,11 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   }
 
   async function reviewRecovery(retryButton) {
+    const { profileId, current } = profileContext();
     await discard();
-    const at = revision;
+    if (!current()) return;
     const result = await call("previewRecovery");
-    const current = () => dialog.open && at === revision && result.profileId === target.value;
-    if (!current()) {
+    if (!current() || result.profileId !== profileId) {
       await request({ kind: "cancel", reviewId: result.reviewId });
       return;
     }
@@ -400,9 +409,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     // Never leave controls for the old profile next to a newly selected profile.
     versionLabels.clear();
     content.replaceChildren();
-    const at = revision;
-    const profileId = target.value;
-    const current = () => dialog.open && at === revision && target.value === profileId;
+    const { profileId, current } = profileContext();
     let state;
     try {
       await discard();

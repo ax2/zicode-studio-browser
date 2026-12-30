@@ -73,6 +73,61 @@ async function openSync(handler, privateWindow = false) {
   return { screen: within(dialog), requests };
 }
 
+it.each(["Choose bookmarks to send", "Preview bookmark version", "Review received settings"])(
+  "does not start %s after closing during cancellation of the previous bookmark review", async action => {
+    const cancellation = Promise.withResolvers();
+    const { screen, requests } = await openSync(({ kind, profileId }) => {
+      if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "old", created: 1700000000, count: 1 }] };
+      if (kind === "cancel") return cancellation.promise;
+      if (kind === "previewBookmarkHistory") return {
+        reviewId: "pending", profileId, peerProfileId: peer, peerFingerprint: fingerprint,
+        preview: { kind: "receiveBookmarks", restoring: true, tree: { folders: [], bookmarks: [bookmark("guide", "Guide", 0)] } },
+      };
+      throw Error("Unexpected follow-up request");
+    });
+    const preview = await screen.findByRole("button", { name: "Preview bookmark version" });
+    fireEvent.input(screen.getByRole("textbox", { name: "Received encrypted transfer code" }), { target: { value: "sample-code" } });
+    preview.click();
+    await screen.findByRole("button", { name: "Restore selected bookmarks" });
+    screen.getByRole("button", { name: action }).click();
+    await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "pending" }));
+    app.deactivate();
+    cancellation.resolve();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests.map(r => r.kind)).toEqual(["profiles", "state", "previewBookmarkHistory", "cancel"]);
+  },
+);
+
+it("does not build a late bookmark catalog in a closed sync window", async () => {
+  const catalog = Promise.withResolvers();
+  const { screen, requests } = await openSync(({ kind }) => kind === "state" ? senderState() : catalog.promise);
+  const choose = await screen.findByRole("button", { name: "Choose bookmarks to send" });
+  const dialog = choose.closest("dialog");
+  choose.click();
+  await waitFor(() => expect(requests.at(-1).kind).toBe("bookmarkCatalog"));
+  app.deactivate();
+  catalog.resolve({ revision: 2, tree: { folders: [], bookmarks: [bookmark("guide", "Late private bookmark", 0)] } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(dialog.isConnected).toBe(false);
+  expect(dialog.textContent).not.toContain("Late private bookmark");
+});
+
+it("cancels an already requested bookmark preview exactly once when it arrives after closing", async () => {
+  const reply = Promise.withResolvers();
+  const { screen, requests } = await openSync(({ kind }) => {
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "old", created: 1700000000, count: 1 }] };
+    if (kind === "previewBookmarkHistory") return reply.promise;
+  });
+  const preview = await screen.findByRole("button", { name: "Preview bookmark version" });
+  preview.click();
+  await waitFor(() => expect(requests.at(-1).kind).toBe("previewBookmarkHistory"));
+  await app.canDeactivate();
+  app.deactivate();
+  reply.resolve({ profileId: source, reviewId: "late-review" });
+  await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "late-review" }));
+  expect(requests.map(r => r.kind)).toEqual(["profiles", "state", "previewBookmarkHistory", "cancel"]);
+});
+
 it("clears the previous profile even when cancelling its review fails and retries only the new profile", async () => {
   const { screen, requests } = await openSync(({ kind, profileId }) => {
     if (kind === "state") return { ...senderState(), card: profileId };
