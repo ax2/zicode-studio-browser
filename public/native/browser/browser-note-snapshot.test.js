@@ -64,6 +64,45 @@ it.each([
   }
 });
 
+it.each([
+  ["missing ID", {}],
+  ["blank ID", { id: " " }],
+  ["non-string ID", { id: 123 }],
+  ["existing notebook", { id: "book", title: "Clips" }],
+  ["different title", { id: "other", title: "Unrelated" }],
+])("stops before writing when notebook creation returns %s and retries without reusing it", async (_, notebook) => {
+  const { options, gateway, params } = setup();
+  gateway.list.mockResolvedValue({ snapshot: { notebooks: [{ id: "book", title: "Existing" }] } });
+  gateway.createNotebook.mockResolvedValueOnce({ notebook });
+  const writer = createBrowserNoteWriter(options);
+  await writer.notebooks();
+  const destination = { ...params, notebookId: null, notebookTitle: "Clips" };
+  await expect(writer.save(destination)).rejects.toThrow(t("The save result is uncertain. Check the destination notebook before retrying."));
+  expect(gateway.create).not.toHaveBeenCalled();
+  await writer.save(destination);
+  expect(gateway.createNotebook).toHaveBeenCalledTimes(2);
+  expect(gateway.create).toHaveBeenCalledExactlyOnceWith("programming", "a", "new-book", expect.any(Object));
+});
+
+it.each(["", " ", 123, "book"])("rejects an unusable or duplicate notebook ID (%j) and allows reloading", async id => {
+  const { options, gateway } = setup();
+  gateway.list.mockResolvedValueOnce({ snapshot: { notebooks: [{ id: "book", title: "First" }, { id, title: "Second" }] } });
+  const writer = createBrowserNoteWriter(options);
+  await expect(writer.notebooks()).rejects.toThrow(t("Page or destination changed. Read the page again."));
+  await expect(writer.notebooks()).resolves.toEqual([]);
+  expect(gateway.createNotebook).not.toHaveBeenCalled();
+});
+
+it.each(["", "unlisted", undefined])("never substitutes creation for an unverified destination (%j)", async notebookId => {
+  const { options, gateway, params } = setup();
+  const writer = createBrowserNoteWriter(options);
+  await writer.notebooks();
+  await expect(writer.save({ ...params, notebookId, notebookTitle: "Clips" }))
+    .rejects.toThrow(t("Page or destination changed. Read the page again."));
+  expect(gateway.createNotebook).not.toHaveBeenCalled();
+  expect(gateway.create).not.toHaveBeenCalled();
+});
+
 it("rechecks after creating a notebook and reuses it after a failed note save", async () => {
   const { options, gateway, params } = setup(); params.notebookId = null; params.notebookTitle = "Clips";
   gateway.create.mockRejectedValueOnce(Error("Storage unavailable"));

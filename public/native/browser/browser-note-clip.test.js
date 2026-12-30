@@ -140,6 +140,25 @@ it.each(["editing", "loading", "saved"])("pauses page note actions during draft 
   review.resolve();
 });
 
+it("treats an existing notebook with ID new as a save destination", async () => {
+  const writer = { notebooks: async () => [{ id: "new", title: "Existing" }], save: vi.fn() };
+  const dialog = showBrowserCapture(capture, vi.fn(), undefined, () => writer);
+  getByRole(dialog, "button", { name: t("Save to Notes") }).click();
+  const save = getByRole(dialog, "button", { name: t("Save page to notebook") });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  const book = getByLabelText(dialog, t("Notebook"));
+  const field = getByLabelText(dialog, t("New notebook title")).parentElement;
+  expect(field.hidden).toBe(true);
+  book.selectedIndex = 1;
+  book.dispatchEvent(new Event("change"));
+  expect(field.hidden).toBe(false);
+  book.selectedIndex = 0;
+  book.dispatchEvent(new Event("change"));
+  expect(field.hidden).toBe(true);
+  save.click();
+  expect(writer.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notebookId: "new" }));
+});
+
 it("offers a named notebook when no notebook exists", async () => {
   const writer = { notebooks: async () => [], save: vi.fn(async () => ({ id: "note" })) };
   const dialog = showBrowserCapture(capture, vi.fn(), undefined, () => writer);
