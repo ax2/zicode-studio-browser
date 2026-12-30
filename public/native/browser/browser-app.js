@@ -1955,6 +1955,15 @@ export function setupBrowserApp(options = {}) {
     };
     const analysisArtifacts = createBrowserAnalysisArtifacts({ capture, getTarget,
       isCurrent: () => Boolean(captureElement?.isConnected), gateway: new ArtifactGateway() });
+    // A stable top-level document does not guarantee the same image or embedded document.
+    const matchesImage = (result, image, frame) => {
+      if (result?.pageUrl !== capture.page.url || result.documentRevision !== capture.documentRevision ||
+          result.source?.url !== image.url) return false;
+      if (!frame) return result.frame == null;
+      const revision = frame.locator?.timeOrigin;
+      return Boolean(revision) && result.frame?.documentRevision === revision &&
+        (result.frame.url ?? null) === (frame.url ?? null);
+    };
     const recognizeImage = async (image, frame, language) => {
       if (!isCurrent()) throw new Error(t("Page changed. Read it again."));
       const result = await invoke("browser_recognize_image_text", {
@@ -1962,7 +1971,7 @@ export function setupBrowserApp(options = {}) {
         ...(frame ? { frame } : {}),
         ...(language ? { language } : {}),
       });
-      if (!isCurrent()) throw new Error(t("Page changed. Read it again."));
+      if (!isCurrent() || !matchesImage(result, image, frame)) throw new Error(t("Page changed. Read it again."));
       return result;
     };
     const previewImage = async (image, frame) => {
@@ -1975,7 +1984,7 @@ export function setupBrowserApp(options = {}) {
         },
       });
       if (!isCurrent()) throw new Error(t("Page changed. Read it again."));
-      return result;
+      return matchesImage(result, image, frame) ? result : null;
     };
     const onDismiss = () => {
       captureDismissals++;
