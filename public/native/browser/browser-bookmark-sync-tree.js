@@ -26,15 +26,21 @@ const hasText = value => typeof value === "string" && Boolean(value.trim());
 const hasPath = names => Array.isArray(names) && names.every(hasText);
 
 function canReview(change, folder) {
-  if (folder) return change?.kind === "folderTitle" && change.destination == null && change.url == null &&
-    hasText(change.title) && hasText(change.previousTitle);
-  if (change?.kind === "restore") return true;
-  if (change?.kind !== "update") return false;
-  const { title, previousTitle, titleConflict, url, previousUrl, urlConflict, destination } = change;
-  if ((title != null || titleConflict) && !(hasText(title) && hasText(previousTitle))) return false;
-  if ((url != null || urlConflict) && !(hasText(url) && hasText(previousUrl))) return false;
+  if (!change) return false;
+  const { kind, title, previousTitle, titleConflict, url, previousUrl, urlConflict, destination } = change;
+  if ((titleConflict != null && typeof titleConflict !== "boolean") ||
+      (urlConflict != null && typeof urlConflict !== "boolean")) return false;
+  const hasTitle = title != null || previousTitle != null || titleConflict === true;
+  const hasUrl = url != null || previousUrl != null || urlConflict === true;
+  // Restorations have no field controls. Folder reviews only expose the name.
+  if (folder) return kind === "folderTitle" && destination == null && !hasUrl &&
+    hasText(title) && hasText(previousTitle);
+  if (kind === "restore") return !hasTitle && !hasUrl && destination == null;
+  if (kind !== "update") return false;
+  if (hasTitle && !(hasText(title) && hasText(previousTitle))) return false;
+  if (hasUrl && !(hasText(url) && hasText(previousUrl))) return false;
   if (destination != null && !(hasPath(destination.previous) && hasPath(destination.incoming))) return false;
-  return title != null || url != null || destination != null;
+  return hasTitle || hasUrl || destination != null;
 }
 
 // Confirm only a complete preview. The host still resolves and validates the destination.
@@ -46,6 +52,7 @@ export function createBookmarkSyncTree(
     throw new Error(restoring ? "This bookmark version is unavailable. Review another version." : "Browser sync preview is unavailable");
   }
   if (!Array.isArray(tree?.folders) || !Array.isArray(tree.bookmarks) || !Array.isArray(selectionExclusions)) invalid();
+  if (linkChanges != null && (typeof linkChanges !== "object" || Array.isArray(linkChanges))) invalid();
   const { folders, bookmarks } = tree;
   const group = element("fieldset");
   group.className = "browser-bookmark-sync-tree";
