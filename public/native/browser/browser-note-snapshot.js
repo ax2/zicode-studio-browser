@@ -142,24 +142,36 @@ function browserAnalysisNoteContent(source, analysis, capture) {
 export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTarget, gateway, analysis }) {
   const initial = getTarget(), scene = initial?.sceneId, workspace = initial?.workspaceId;
   const current = () => isCurrent() && getTarget()?.sceneId === scene && getTarget()?.workspaceId === workspace;
-  const created = new Map(); let pending = false, saved = null;
+  const validId = id => typeof id === "string" && Boolean(id.trim());
+  const destinationChanged = () => new Error(t("Page or destination changed. Read the page again."));
+  const uncertain = () => new Error(t("The save result is uncertain. Check the destination notebook before retrying."));
+  const created = new Map();
+  let listed, pending = false, saved = null;
   const checkDestination = () => {
-    if (!scene || !workspace || !current()) throw new Error(t("Page or destination changed. Read the page again."));
+    if (!scene || !workspace || !current()) throw destinationChanged();
   };
   const check = async () => {
     checkDestination();
     if (analysis) return;
     const fresh = await readCurrent();
     if (!current() || fresh.tab !== capture.tab || fresh.page.url !== capture.page.url || fresh.documentRevision !== capture.documentRevision) {
-      throw new Error(t("Page or destination changed. Read the page again."));
+      throw destinationChanged();
     }
   };
   return {
     async notebooks() {
       checkDestination();
       const result = await gateway.list(scene, workspace);
-      if (!current()) throw new Error(t("Page or destination changed. Read the page again."));
-      return result.snapshot.notebooks;
+      checkDestination();
+      const notebooks = result?.snapshot?.notebooks;
+      if (!Array.isArray(notebooks)) throw destinationChanged();
+      const ids = new Set();
+      for (const book of notebooks) {
+        if (!validId(book?.id) || ids.has(book.id)) throw destinationChanged();
+        ids.add(book.id);
+      }
+      listed = ids;
+      return notebooks;
     },
     async save({ notebookId, notebookTitle, title, selectionOnly, ...attachments }) {
       if (saved) return saved;
@@ -171,13 +183,20 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
           : browserNoteContent(capture, selectionOnly, attachments);
         title = title.trim(); notebookTitle = notebookTitle?.trim();
         if (!title || [...title].length > 200) throw new Error(t("Enter a note title of up to 200 characters."));
-        if (!notebookId && (!notebookTitle || [...notebookTitle].length > 200)) throw new Error(t("Enter a notebook title of up to 200 characters."));
+        if (notebookId !== null && (!validId(notebookId) || (listed && !listed.has(notebookId)))) {
+          throw destinationChanged();
+        }
+        if (notebookId === null && (!notebookTitle || [...notebookTitle].length > 200)) throw new Error(t("Enter a notebook title of up to 200 characters."));
         await check();
-        if (!notebookId) {
+        if (notebookId === null) {
           notebookId = created.get(notebookTitle);
           if (!notebookId) {
             const result = await gateway.createNotebook(scene, workspace, { title: notebookTitle, icon: "🌐" });
-            notebookId = result.notebook.id; created.set(notebookTitle, notebookId);
+            const notebook = result?.notebook;
+            if (!validId(notebook?.id) || listed?.has(notebook.id) ||
+                (notebook.title !== undefined && notebook.title !== notebookTitle)) throw uncertain();
+            notebookId = notebook.id;
+            created.set(notebookTitle, notebookId);
           }
           // Notebook creation is async: do not write a page that navigated in the meantime.
           await check();
@@ -189,10 +208,10 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
         const result = await gateway.create(scene, workspace, notebookId, { title, content, tags, icon: "🌐", source });
         const note = result?.note;
         // Notes normalizes line endings but returns the same source citation.
-        if (typeof note?.id !== "string" || !note.id.trim() || note.notebookId !== notebookId || note.title !== title ||
+        if (!validId(note?.id) || note.notebookId !== notebookId || note.title !== title ||
           note.content !== content.replace(/\r\n?/g, "\n") || note.source?.url !== source.url ||
           note.source?.capturedAt !== source.capturedAt || note.source?.documentRevision !== source.documentRevision) {
-          throw new Error(t("The save result is uncertain. Check the destination notebook before retrying."));
+          throw uncertain();
         }
         saved = note; return saved;
       } finally { pending = false; }

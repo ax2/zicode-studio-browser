@@ -95,7 +95,8 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     const anchor = hadActionFocus ? status : initialFocus;
     return { hadActionFocus, stillFocused: () => document.hasFocus() && document.activeElement === anchor };
   }
-  notebook.addEventListener("change", () => { newTitle.hidden = notebook.value !== "new"; });
+  let createOption;
+  notebook.addEventListener("change", () => { newTitle.hidden = !createOption?.selected; });
   button.addEventListener("click", async () => {
     if (busy || saved || !canStart() || !isOpen()) return;
     panel.hidden = false;
@@ -105,9 +106,10 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     busy = true; button.disabled = true;
     try {
       const notebooks = await writer.notebooks(); if (!isOpen()) return;
+      createOption = option("", captureLabel("Create notebook", "option"));
       notebook.replaceChildren(...notebooks.map(v => option(v.id, captureValue(v.title, "option"))),
-        option("new", captureLabel("Create notebook", "option")));
-      newTitle.hidden = notebook.value !== "new"; ready = true; updateScope(); setCaptureLabel(status, "");
+        createOption);
+      newTitle.hidden = !createOption.selected; ready = true; updateScope(); setCaptureLabel(status, "");
     } catch (error) { if (isOpen()) showError(error); }
     finally { busy = false; updateControls(); }
     if (!canStart() || !isOpen() || panel.hidden) return;
@@ -124,7 +126,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
       const content = frameSelection ? { frameSelectionIndex: frameSelection.index } :
         mode.value === "image-text" ? { imageTextOnly: true, imageText: attachments().imageText } :
         mode.value === "page" ? attachments() : {};
-      await writer.save({ notebookId: notebook.value === "new" ? null : notebook.value,
+      await writer.save({ notebookId: createOption.selected ? null : notebook.value,
         notebookTitle: notebookTitle.value, title: title.value, selectionOnly: mode.value === "selection", ...content });
       saved = true; setCaptureLabel(status, "Saved to Notes. The source and capture time are included.");
       setCaptureLabel(save, "Saved to Notes");
