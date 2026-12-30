@@ -565,6 +565,8 @@ export default {
   "Restoring saves a new local version. Other bookmarks and pairing stay unchanged.": "恢复后将生成新的本机版本。其他书签和配对关系保持不变。",
   "Save a local version of the selected bookmarks after applying": "应用后在本机保存所选书签的版本",
   "Keep up to 10 versions with parent folders, without URL queries or fragments. Revoking removes this history.": "最多保留 10 个版本，包含上级文件夹，不含网址查询和片段。撤销配对将清空历史。",
+  "Some local bookmark versions are unavailable.": "部分本机书签版本不可用。",
+  "Some local settings versions are unavailable.": "部分本机设置版本不可用。",
   "Local bookmark versions": "本机书签版本",
   "Preview bookmark version": "预览书签版本",
   "Revoking also removes local settings and bookmark versions for this pairing.": "撤销时会一并删除此配对的本机设置和书签版本。",
