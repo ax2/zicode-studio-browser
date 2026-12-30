@@ -209,6 +209,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function reviewOperation(kind, args, retryButton) {
     // Keep the sender choices visible until the Host returns a valid preview.
     const bookmarkSend = kind === "previewBookmarkSend";
+    const expectedRows = bookmarkSend && visibleTree.transferRows(args.bookmarkIds);
     const { profileId, current } = profileContext();
     if (!bookmarkSend) await discard();
     if (!current()) return;
@@ -239,6 +240,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
           selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions,
           linkChanges: details.linkChanges, onSelection: () => updateApproval(),
         } : {});
+        if (bookmarkSend && JSON.stringify(bookmarkTree.transferRows()) !== JSON.stringify(expectedRows)) {
+          throw new Error("Browser sync preview is unavailable");
+        }
       }
     } catch (cause) {
       nextFocus = retryButton;

@@ -470,6 +470,89 @@ it("counts shared ancestors once and blocks oversized bookmark transfers before 
   expect(requests.some(r => r.kind === "approve")).toBe(false);
 });
 
+it.each([
+  "extra bookmark", "omitted bookmark", "same-address substitution", "changed title", "changed URL",
+  "leaked query", "moved bookmark", "reordered siblings", "extra folder", "missing empty folder",
+])("rejects a well-formed sender preview with %s and keeps the checked subset", async mismatch => {
+  const folder = { id: "parent", title: "Library", parentId: null, position: 4 };
+  const empty = { id: "empty", title: "空目录", parentId: folder.id, position: 5 };
+  const first = { ...bookmark("first", "First", 2), folderId: folder.id };
+  const last = { ...bookmark("last", "Last", 8), folderId: folder.id };
+  const other = { ...last, id: "other", position: 9 };
+  const valid = { folders: [folder, empty], bookmarks: [last, first] };
+  const catalog = {
+    folders: valid.folders,
+    bookmarks: [{ ...first, url: first.url + "?local=1#section" }, { ...last, position: 10 }, { ...other, position: 12 }],
+  };
+  const damaged = structuredClone(valid);
+  const [tail] = damaged.bookmarks;
+  switch (mismatch) {
+    case "extra bookmark": damaged.bookmarks.push(other); break;
+    case "omitted bookmark": damaged.bookmarks.shift(); break;
+    case "same-address substitution": tail.id = other.id; break;
+    case "changed title": tail.title = "Changed"; break;
+    case "changed URL": tail.url = "https://other.example/"; break;
+    case "leaked query": tail.url += "?private"; break;
+    case "moved bookmark": tail.folderId = empty.id; break;
+    case "reordered siblings": tail.position = 1; break;
+    case "extra folder": damaged.folders.push({ ...folder, id: "extra" }); break;
+    case "missing empty folder": damaged.folders.pop(); break;
+  }
+  let attempt = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "bookmarkCatalog") return { revision: 7, tree: catalog };
+    if (kind === "previewBookmarkSend") return {
+      ...senderPreview(profileId, []), reviewId: "subset-" + ++attempt,
+      preview: { kind: "sendBookmarks", tree: attempt === 1 ? damaged : valid },
+    };
+  });
+  (await screen.findByRole("button", { name: "Choose bookmarks to send" })).click();
+  const firstChoice = await screen.findByRole("checkbox", { name: /First/ });
+  const emptyChoice = screen.getByRole("checkbox", { name: /空目录/ });
+  const [lastChoice, omitted] = screen.getAllByRole("checkbox", { name: /Last/ });
+  lastChoice.click();
+  emptyChoice.click();
+  firstChoice.click();
+  const review = screen.getByRole("button", { name: "Review bookmarks to send" });
+  review.click();
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Browser profile" }).disabled).toBe(false));
+  expect(screen.queryByRole("button", { name: "Approve bookmark transfer" })).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe("Browser sync preview is unavailable");
+  expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "subset-1" });
+  expect([firstChoice, emptyChoice, lastChoice, omitted].map(item => item.checked)).toEqual([true, true, true, false]);
+  review.click();
+  const approve = await screen.findByRole("button", { name: "Approve bookmark transfer" });
+  expect(approve.disabled).toBe(true);
+  expect(screen.getByText("Library")).toBeTruthy();
+  expect(requests.filter(r => r.kind === "previewBookmarkSend")).toEqual(Array(2).fill({
+    kind: "previewBookmarkSend", profileId: source, expectedRevision: 7, bookmarkIds: ["first", "empty", "last"],
+  }));
+  expect(requests.some(r => r.kind === "approve")).toBe(false);
+});
+
+it("only validates selected catalog addresses and lets the sender correct a bad choice", async () => {
+  const good = bookmark("good", "Good", 0);
+  const bad = { ...bookmark("bad", "Bad", 1), url: "https://user@example.org/" };
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return senderState();
+    if (kind === "bookmarkCatalog") return { revision: 7, tree: { folders: [], bookmarks: [good, bad] } };
+    if (kind === "previewBookmarkSend") return senderPreview(profileId, [good]);
+  });
+  (await screen.findByRole("button", { name: "Choose bookmarks to send" })).click();
+  const badChoice = await screen.findByRole("checkbox", { name: /Bad/ });
+  badChoice.click();
+  const review = screen.getByRole("button", { name: "Review bookmarks to send" });
+  review.click();
+  await screen.findByText("Browser sync preview is unavailable");
+  expect(requests.some(r => r.kind === "previewBookmarkSend")).toBe(false);
+  expect(badChoice.checked).toBe(true);
+  badChoice.click();
+  screen.getByRole("checkbox", { name: /Good/ }).click();
+  review.click();
+  expect((await screen.findByRole("button", { name: "Approve bookmark transfer" })).disabled).toBe(true);
+});
+
 it("keeps the sender's selection when a damaged preview omits the parent and cannot be approved", async () => {
   const folder = { id: "folder", title: "Parent", parentId: null };
   const child = { ...bookmark("child", "Chosen guide", 1), folderId: folder.id };
