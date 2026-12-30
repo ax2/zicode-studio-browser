@@ -1933,8 +1933,8 @@ export function setupBrowserApp(options = {}) {
       getTabs: () => tabs,
       readSource,
       sourcesCurrent,
-      prepare: onPrepareDraft && ((sources, isPreparing) => prepareBrowserComparisonDraft({
-        sources, getTarget, handoff: onPrepareDraft, openConversation,
+      prepare: onPrepareDraft && ((sources, isPreparing, onHandoff) => prepareBrowserComparisonDraft({
+        sources, getTarget, handoff: onPrepareDraft, onHandoff, openConversation,
         isCurrent: () => isPreparing() && ownsQuestion() && sourcesCurrent(sources),
         readSource: reread,
       })),
@@ -1969,8 +1969,8 @@ export function setupBrowserApp(options = {}) {
       captureDismissals++;
       void run(syncSurface);
     };
-    captureElement = showBrowserCapture(capture, onDismiss, onPrepareDraft ? (attachments, isPreparing) => prepareBrowserDraft({
-      capture, isCurrent: () => isPreparing() && ownsQuestion(), getTarget, handoff: onPrepareDraft, attachments, openConversation,
+    captureElement = showBrowserCapture(capture, onDismiss, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
+      capture, isCurrent: () => isPreparing() && ownsQuestion(), getTarget, handoff: onPrepareDraft, onHandoff, attachments, openConversation,
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
     }) : undefined, (isOpen, analysis) => createBrowserNoteWriter({ capture, getTarget, analysis,
       isCurrent: () => isOpen() && isCurrent(), gateway: new NotesGateway(),

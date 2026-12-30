@@ -89,7 +89,7 @@ export async function verifyReviewedBrowserSources(sources, readSource, isCurren
   }
 }
 
-async function handoffReviewedSources({ sources, readSource, isCurrent, getTarget, handoff, prompt, openConversation }) {
+async function handoffReviewedSources({ sources, readSource, isCurrent, getTarget, handoff, onHandoff, prompt, openConversation }) {
   let target = getTarget();
   if (!target?.sessionId || (target.runtimeMode === "tools" && !openConversation)) {
     throw new Error(t("Start a conversation in Chat, then return here to prepare the page draft."));
@@ -101,6 +101,7 @@ async function handoffReviewedSources({ sources, readSource, isCurrent, getTarge
   await review();
   if (target.runtimeMode === "tools") {
     const initial = target;
+    if (!current()) throw sourceChanged();
     await openConversation({ target: initial, isCurrent: current });
     target = getTarget();
     if (!target?.sessionId || target.runtimeMode !== "ai" || target.workspaceId !== initial.workspaceId ||
@@ -108,6 +109,9 @@ async function handoffReviewedSources({ sources, readSource, isCurrent, getTarge
     key = JSON.stringify(target);
     await review();
   }
+  if (!current()) throw sourceChanged();
+  // Chat activation can detach Browser during the handoff itself.
+  onHandoff?.();
   await handoff({ workspace: target.workspaceId, scene: target.sceneId, prompt, isCurrent: current });
 }
 

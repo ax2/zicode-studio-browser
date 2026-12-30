@@ -127,7 +127,7 @@ it("keeps the source and question after a rejected handoff and Escape returns fo
   question.value = "What is reviewed?";
   getByRole(panel, "button", { name: t("Prepare chat draft") }).click();
   await waitFor(() => expect(getByRole(panel, "alert").textContent).toBe("Conversation changed"));
-  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ question: "What is reviewed?" }), expect.any(Function));
+  expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ question: "What is reviewed?" }), expect.any(Function), expect.any(Function));
   expect(question.value).toBe("What is reviewed?");
   expect(host.hidden).toBe(false);
 
@@ -876,6 +876,45 @@ it.each([
   expect(group.querySelectorAll(".browser-compare-preview > details")).toHaveLength(3);
   expect(group.textContent).not.toMatch(/Obsolete excerpt|Stale failure/);
   expect(draft.disabled).toBe(false);
+});
+
+it.each(["page", "comparison"])("stops a %s draft during source verification but allows Chat activation on retry", async kind => {
+  const pending = Promise.withResolvers();
+  const handoff = vi.fn(async ({ isCurrent }) => {
+    await app.canDeactivate();
+    app.deactivate();
+    expect(isCurrent()).toBe(true);
+  });
+  let reads = 0;
+  const capturePage = source => source.tab === "source" && ++reads === 2 ? pending.promise : source;
+  const comparison = kind === "comparison";
+  const open = comparison ? openControlledComparison : openControlledAssistant;
+  const { host, assistant, group, readTabs } = await open({ capturePage, handoff, target: browserComparisonSession });
+  const panel = within(group ?? assistant);
+  const question = panel.queryByRole("textbox", { name: "Question about this page" });
+  if (comparison) panel.getByRole("button", { name: "Read selected tabs" }).click();
+  else question.value = "Keep this question";
+  const draft = panel.getByRole("button", { name: comparison ? "Prepare comparison draft" : "Prepare chat draft" });
+  await waitFor(() => expect(draft.disabled).toBe(false));
+  draft.click();
+  await waitFor(() => expect(reads).toBe(2));
+  const started = readTabs();
+  if (comparison) await app.canDeactivate();
+  else app.deactivate();
+  app.renderContent(host);
+  expect(draft.disabled).toBe(false);
+  pending.resolve(capture);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(handoff).not.toHaveBeenCalled();
+  expect(readTabs()).toEqual(started);
+  if (comparison) expect(group.querySelectorAll(".browser-compare-preview > details")).toHaveLength(2);
+  else expect(question.value).toBe("Keep this question");
+
+  draft.click();
+  await waitFor(() => expect(handoff).toHaveBeenCalledOnce());
+  await expect(handoff.mock.results[0].value).resolves.toBeUndefined();
+  expect(handoff.mock.calls[0][0].prompt).toContain(comparison ? "https://example.invalid/chosen" : "Keep this question");
+  await waitFor(() => expect(comparison ? !group.isConnected : assistant.hidden).toBe(true));
 });
 
 it("cancels an in-flight comparison read by Escape, keeps the selection and discards the late result", async () => {
