@@ -170,7 +170,7 @@ export function createBrowserCompare({
     update();
     setLabel(status, message);
     cancel.focus();
-    try { await operation(current); }
+    try { await operation(current, () => { job.handingOff = true; }); }
     catch (error) {
       if (current() && isOpen()) {
         delete status.dataset.i18nText;
@@ -186,7 +186,7 @@ export function createBrowserCompare({
   }
   function cancelRead() {
     // Handing off a prepared draft can itself switch applications.
-    if (pending && pending.trigger === read) cancelWork(false);
+    if (pending && !pending.handingOff) cancelWork(false);
   }
   cancel.addEventListener("click", () => cancelWork());
   panel.addEventListener("keydown", event => {
@@ -222,8 +222,8 @@ export function createBrowserCompare({
   draft.addEventListener("click", () => {
     const sources = reviewed;
     if (!sources) return;
-    void work(draft, "Preparing comparison draft…", async current => {
-      await prepare(sources, current);
+    void work(draft, "Preparing comparison draft…", async (current, onHandoff) => {
+      await prepare(sources, current, onHandoff);
       if (current()) onPrepared();
     });
   });

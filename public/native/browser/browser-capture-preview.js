@@ -153,9 +153,9 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     draftCancelButton.hidden = true;
     setLabel(draftCancelButton, "Cancel draft preparation");
     let pending;
-    const finish = job => {
+    const finish = (job, returnFocus = true) => {
       if (pending !== job) return;
-      const restoreFocus = isOpen() && document.activeElement === draftCancelButton;
+      const restoreFocus = returnFocus && isOpen() && document.activeElement === draftCancelButton;
       pending = undefined;
       for (const input of job.choices) input.disabled = false;
       draftCancelButton.hidden = true;
@@ -163,13 +163,13 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       setBusy(false);
       if (restoreFocus) job.trigger.focus({ preventScroll: true });
     };
-    cancelDraft = () => {
-      if (!pending) return false;
+    cancelDraft = (leaving = false) => {
+      if (!pending || (leaving && pending.handingOff)) return false;
       setLabel(draftStatus, "Draft preparation cancelled. Your question and selections are kept.");
-      finish(pending);
+      finish(pending, !leaving);
       return true;
     };
-    draftCancelButton.addEventListener("click", cancelDraft);
+    draftCancelButton.addEventListener("click", () => cancelDraft());
     const stageDraft = async (trigger, intent) => {
       if (busy || !isOpen()) return;
       const material = { ...aiAttachments(), ...intent };
@@ -185,7 +185,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       draftCancelButton.classList.remove("hidden");
       draftCancelButton.focus();
       try {
-        await prepareDraft(material, isPreparing);
+        await prepareDraft(material, isPreparing, () => { job.handingOff = true; });
         if (isPreparing()) {
           if (intent.question?.trim()) dock?.questionDraft?.clear();
           dismiss();
@@ -298,6 +298,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     dialog.refreshBrowserCaptureLanguage = refreshLanguage;
     dialog.checkBrowserComparison = compare?.checkSources;
     dialog.cancelBrowserWork = () => {
+      cancelDraft?.(true);
       compare?.cancelRead?.();
       modelAssistant?.cancel();
     };
