@@ -832,6 +832,52 @@ it("preserves an existing Chat draft when summary preparation is cancelled durin
   await waitFor(() => expect(assistant.hidden).toBe(true));
 });
 
+it.each([
+  ["chosen", "success"], ["extra", "failure"], ["chosen", "detached"],
+])("stops reading comparison tabs on leaving Browser while %s is pending (%s)", async (delayed, outcome) => {
+  const pending = Promise.withResolvers();
+  let old;
+  const capturePage = source => {
+    if (source.tab !== delayed || old) return source;
+    old = source;
+    return pending.promise;
+  };
+  const { host, group, panel, readTabs } = await openControlledComparison({
+    capturePage, handoff: vi.fn(), target: browserComparisonSession,
+  });
+  const extra = panel.getByRole("checkbox", { name: /^Extra page/ });
+  extra.click();
+  const read = panel.getByRole("button", { name: "Read selected tabs" });
+  const draft = panel.getByRole("button", { name: "Prepare comparison draft" });
+  read.click();
+  await waitFor(() => expect(old?.tab).toBe(delayed));
+  const started = readTabs();
+  const outside = document.createElement("button");
+  document.body.append(outside);
+  outside.focus();
+  if (outcome === "detached") {
+    host.replaceChildren();
+    app.deactivate();
+  } else await app.canDeactivate();
+  app.renderContent(host);
+  expect(document.activeElement).toBe(outside);
+  expect(read.disabled).toBe(false);
+  expect(draft.disabled).toBe(true);
+  expect(extra.checked).toBe(true);
+  expect(panel.getByRole("status").textContent).toBe("Comparison cancelled. Your selections are kept.");
+
+  // A new comparison must not wait for the previous host request to settle.
+  read.click();
+  await waitFor(() => expect(draft.disabled).toBe(false));
+  if (outcome === "failure") pending.reject(new Error("Stale failure"));
+  else pending.resolve({ ...old, page: { ...old.page, title: "Obsolete excerpt" } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(readTabs()).toEqual([...started, "chosen", "extra"]);
+  expect(group.querySelectorAll(".browser-compare-preview > details")).toHaveLength(3);
+  expect(group.textContent).not.toMatch(/Obsolete excerpt|Stale failure/);
+  expect(draft.disabled).toBe(false);
+});
+
 it("cancels an in-flight comparison read by Escape, keeps the selection and discards the late result", async () => {
   let finishOld, chosenReads = 0;
   const target = { sceneId: "programming", workspaceId: "workspace", sessionId: "session", runtimeMode: "ai" };

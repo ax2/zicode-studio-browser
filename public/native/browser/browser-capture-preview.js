@@ -282,7 +282,6 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     if (!hasShortenedText) dialog.append(note);
     dialog.append(modelAssistant.element);
     dialog.disposeBrowserModel = () => modelAssistant.dispose();
-    dialog.cancelBrowserModel = () => modelAssistant.cancel();
   }
   if (!hasShortenedText && !modelAssistant) dialog.append(note);
   dialog.append(error);
@@ -298,6 +297,10 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     dialog.browserDocumentRevision = capture.documentRevision;
     dialog.refreshBrowserCaptureLanguage = refreshLanguage;
     dialog.checkBrowserComparison = compare?.checkSources;
+    dialog.cancelBrowserWork = () => {
+      compare?.cancelRead?.();
+      modelAssistant?.cancel();
+    };
     dialog.invalidateBrowserCapture = restoreFocus => {
       const ownedFocus = restoreFocus && dialog.contains(document.activeElement);
       cancelDraft?.();
