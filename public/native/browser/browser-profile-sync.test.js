@@ -369,7 +369,10 @@ it.each([false, true])("relabels an open bookmark review without changing its de
   expect(requests).toHaveLength(before);
 });
 
-it.each([true, false])("discards the entire damaged bookmark preview and accepts a fresh review (restoring=%s)", async restoring => {
+it.each([
+  [true, "missing parent"], [false, "missing parent"],
+  [true, "hidden conflict"], [false, "hidden conflict"],
+])("discards a damaged bookmark preview and accepts a fresh review (restoring=%s, %s)", async (restoring, damage) => {
   let count = 0;
   const { screen, requests } = await openSync(({ kind, profileId }) => {
     if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 2 }] };
@@ -378,11 +381,15 @@ it.each([true, false])("discards the entire damaged bookmark preview and accepts
     const damaged = ++count === 1;
     return {
       profileId, reviewId: "incoming-" + count, peerProfileId: peer, peerFingerprint: fingerprint,
-      preview: { kind: "receiveBookmarks", restoring, tree: {
-        folders: [],
-        bookmarks: [bookmark("visible", "Visible bookmark", 0),
-          { ...bookmark("other", "Second bookmark", 1), folderId: damaged ? "missing" : null }],
-      } },
+      preview: { kind: "receiveBookmarks", restoring,
+        linkChanges: damaged && damage === "hidden conflict"
+          ? { other: { kind: "restore", destination: { previous: ["Library"], incoming: [] } } } : {},
+        tree: {
+          folders: [],
+          bookmarks: [bookmark("visible", "Visible bookmark", 0),
+            { ...bookmark("other", "Second bookmark", 1), folderId: damaged && damage === "missing parent" ? "missing" : null }],
+        },
+      },
     };
   });
   const start = await screen.findByRole("button", { name: restoring ? "Preview bookmark version" : "Review received settings" });

@@ -78,6 +78,12 @@ it.each([
 
 it.each([
   ["unknown change", { kind: "reorder" }],
+  ["restore hiding a move", { kind: "restore", destination: { previous: ["A"], incoming: [] } }],
+  ["restore hiding a URL change", { kind: "restore", previousUrl: "https://old.example/", url: "https://docs.example/" }],
+  ["restore hiding a title conflict", { kind: "restore", titleConflict: true }],
+  ["partial title alongside a move", { kind: "update", previousTitle: "Earlier", destination: { previous: [], incoming: ["B"] } }],
+  ["partial URL alongside a rename", { kind: "update", previousUrl: "https://old.example/", previousTitle: "Old", title: "Guide" }],
+  ["invalid conflict flag", { kind: "update", titleConflict: 0, previousTitle: "Old", title: "Guide" }],
   ["missing conflict value", { kind: "update", titleConflict: true, previousTitle: "Earlier" }],
   ["missing previous URL", { kind: "update", urlConflict: true, url: "https://docs.example/" }],
   ["incomplete location", { kind: "update", destination: { previous: [] } }],
@@ -91,8 +97,10 @@ it.each([
 
 it("requires a visible item for every reviewed change, including folder renames", () => {
   for (const linkChanges of [
+    false, [],
     { absent: { kind: "restore" } },
     { books: { kind: "folderTitle", title: "Renamed" } },
+    { books: { kind: "folderTitle", previousTitle: "Original", title: "Renamed", urlConflict: true } },
     { books: { kind: "folderTitle", title: "Renamed", previousTitle: "Original", destination: { previous: [], incoming: ["other"] } } },
     { books: { kind: "update", destination: { previous: [], incoming: ["other"] } } },
   ]) {
