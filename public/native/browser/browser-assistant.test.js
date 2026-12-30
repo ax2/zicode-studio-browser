@@ -414,7 +414,7 @@ it("ignores a browser Notes link when the workspace changes during activation", 
   expect(open).not.toHaveBeenCalled();
 });
 
-async function openControlledAssistant({ capturePage, handoff, target, modelGateway, getNativeStatus, canOpenDraftConversation, openDraftConversation }) {
+async function openControlledAssistant({ capturePage, imageReply, handoff, target, modelGateway, getNativeStatus, canOpenDraftConversation, openDraftConversation }) {
   setLocale("en");
   const host = document.createElement("main");
   document.body.append(host);
@@ -428,6 +428,7 @@ async function openControlledAssistant({ capturePage, handoff, target, modelGate
   const tabs = pages.map(({ tab: id, page: { title, url } }) => ({ id, title, url }));
   const invoke = vi.fn(async (command, args) => {
     if (command === "browser_get_state") return { startupMode: "browser", session: { activeTab: capture.tab, revision: 0, tabs } };
+    if (command === "browser_recognize_image_text" || command === "browser_preview_image") return imageReply(command, args);
     if (command === "browser_capture_page") {
       const source = pages.find(source => source.tab === args.tab);
       expect(args.expectedUrl).toBe(source.page.url);
@@ -1005,6 +1006,47 @@ function comparisonGateway(request = () => ({ ok: true, data: compareCompletion 
   };
 }
 const modelRequests = modelGateway => modelGateway.call.mock.calls.filter(([name]) => name === "browser_model_request");
+
+it.each([
+  ["OCR", "image URL"], ["preview", "image URL"],
+  ["OCR", "unexpected frame"], ["preview", "page URL"],
+  ["OCR", "missing frame"], ["preview", "page revision"],
+  ["OCR", "frame revision"], ["preview", "frame URL"], ["preview", "inline frame revision"],
+])("rejects a mismatched %s result (%s) before review and allows a fresh read", async (kind, mismatch) => {
+  const image = { url: "https://assets.example.org/scan.png", alt: "Scan", width: 50, height: 30, locator: "sample:1" };
+  const embedded = mismatch.includes("frame") && mismatch !== "unexpected frame";
+  const frame = { title: "Inventory", url: mismatch === "inline frame revision" ? null : "https://example.org/stock", documentRevision: "42" };
+  const media = embedded ? { frames: [{ title: frame.title, url: frame.url, text: "", images: [image],
+    imageLocator: { path: [0], timeOrigin: frame.documentRevision } }] } : { images: [image] };
+  const capturePage = source => ({ ...source, page: { ...source.page, ...media } });
+  const ocr = kind === "OCR";
+  const valid = { source: image, pageUrl: capture.page.url, documentRevision: capture.documentRevision,
+    capturedAt: capture.capturedAt, ...(embedded && { frame }), ...(ocr ? { text: "Reviewed scan" } : { pngBase64: "iVBORw0K" }) };
+  const changes = {
+    "image URL": { source: { ...image, url: "https://assets.example.org/other.png" } },
+    "unexpected frame": { frame }, "missing frame": { frame: null },
+    "page URL": { pageUrl: "https://example.org/elsewhere" }, "page revision": { documentRevision: 2 },
+    "frame revision": { frame: { ...frame, documentRevision: "41" } },
+    "inline frame revision": { frame: { ...frame, documentRevision: "41" } },
+    "frame URL": { frame: { ...frame, url: "https://example.org/other" } },
+  };
+  const imageReply = vi.fn().mockResolvedValueOnce({ ...valid, ...changes[mismatch] }).mockResolvedValue(valid);
+  const modelGateway = comparisonGateway();
+  const { assistant } = await openControlledAssistant({ capturePage, imageReply, modelGateway, target: browserComparisonSession });
+  for (const details of assistant.querySelectorAll("details")) details.open = true;
+  const panel = within(assistant);
+  const read = panel.getByRole("button", { name: ocr ? "Recognize text locally" : "Preview image for AI" });
+  const output = () => panel.queryByRole(ocr ? "textbox" : "img", { name: ocr ? "Recognized image text" : "Image preview for AI" });
+  await waitFor(() => expect(read.disabled).toBe(false));
+  read.click();
+  await waitFor(() => expect(assistant.querySelector('[aria-busy="true"]')).toBeNull());
+  expect(output()).toBeNull();
+  expect(assistant.textContent).toContain(ocr ? "Page changed. Read it again." : "The image changed. Preview it again.");
+  read.click();
+  await waitFor(() => expect(output()).not.toBeNull());
+  expect(imageReply).toHaveBeenCalledTimes(2);
+  expect(modelRequests(modelGateway)).toEqual([]);
+});
 
 it.each([
   { kind: "summary", textTruncated: false, selectionOnly: false, selectionTruncated: true },

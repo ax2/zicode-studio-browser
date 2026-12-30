@@ -251,7 +251,8 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     status.textContent = t("Preparing image preview…");
     try {
       const preview = await read();
-      if (!current() || !preview) return;
+      if (!current()) return;
+      if (!preview) throw Error("The image changed. Preview it again.");
       reviewed = { preview, read };
       imageReview.show(preview);
       status.textContent = "";
