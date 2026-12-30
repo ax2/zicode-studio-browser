@@ -935,6 +935,77 @@ it("blocks the normal sync route in private browser windows", async () => {
   expect(requests).toEqual([]);
 });
 
+it.each([
+  ["missing preview", null, false],
+  ["missing token", { affectedProfileCount: 2 }, false],
+  ["blank token", { reviewId: " ", affectedProfileCount: 2 }, false],
+  ["numeric token", { reviewId: 9, affectedProfileCount: 2 }, false],
+  ["missing count", { reviewId: "bad" }, true],
+  ["negative count", { reviewId: "bad", affectedProfileCount: -1 }, true],
+  ["fractional count", { reviewId: "bad", affectedProfileCount: 1.5 }, true],
+  ["unsafe count", { reviewId: "bad", affectedProfileCount: 2 ** 53 }, true],
+  ["wrong profile", { profileId: target, reviewId: "bad", affectedProfileCount: 2 }, true],
+])("rejects recovery with %s and allows a fresh review", async (_, invalid, cancellable) => {
+  let attempts = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { identityRecovery: "keyUnreadable", canReviewRecovery: true };
+    if (kind === "previewRecovery") {
+      if (++attempts === 1) return invalid && { profileId, ...invalid };
+      return { profileId, reviewId: "fresh", affectedProfileCount: 0 };
+    }
+    if (kind === "cancel") throw Error("Cancellation failed");
+  });
+  const start = await screen.findByRole("button", { name: "Review sync recovery" });
+  start.click();
+  await waitFor(() => expect(start.closest("section").inert).toBe(false));
+  expect(screen.queryByRole("button", { name: "Rebuild sync identity" })).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe("Browser sync preview is unavailable");
+  expect(document.activeElement).toBe(start);
+  expect(requests.filter(r => r.kind === "cancel")).toEqual(cancellable ? [{ kind: "cancel", reviewId: "bad" }] : []);
+  start.click();
+  expect((await screen.findByRole("button", { name: "Rebuild sync identity" })).disabled).toBe(true);
+  expect(screen.getByText("Browser profiles with saved sync information · 0")).toBeTruthy();
+  expect(requests.some(r => r.kind === "approveRecovery")).toBe(false);
+});
+
+it.each([null, {}, { kind: "receiveBookmarks" }])("does not report recovery success for receipt %j", async receipt => {
+  let attempts = 0;
+  const { screen, requests } = await openSync(({ kind, profileId }) => {
+    if (kind === "state") return { identityRecovery: "keyUnreadable", canReviewRecovery: true };
+    if (kind === "previewRecovery") return { profileId, reviewId: "review-" + ++attempts, affectedProfileCount: 1 };
+    if (kind === "approveRecovery") return receipt;
+  });
+  const start = await screen.findByRole("button", { name: "Review sync recovery" });
+  start.click();
+  const old = await screen.findByRole("button", { name: "Rebuild sync identity" });
+  screen.getByRole("checkbox").click();
+  old.click();
+  await waitFor(() => expect(screen.getByRole("combobox").disabled).toBe(false));
+  expect(screen.getByRole("status").textContent).toBe("");
+  expect(screen.getByRole("alert").textContent).toBe("Could not confirm the sync result. Check the current profile before trying again.");
+  expect(old.isConnected).toBe(false);
+  old.click();
+  screen.getByRole("button", { name: "Review sync recovery" }).click();
+  expect((await screen.findByRole("button", { name: "Rebuild sync identity" })).disabled).toBe(true);
+  expect(requests.filter(r => r.kind === "approveRecovery").map(r => r.reviewId)).toEqual(["review-1"]);
+  expect(requests.some(r => r.kind === "cancel")).toBe(false);
+});
+
+it("cancels a late recovery preview once after leaving Browser without offering confirmation", async () => {
+  const reply = Promise.withResolvers();
+  const { screen, requests } = await openSync(({ kind }) => {
+    if (kind === "state") return { identityRecovery: "keyUnreadable", canReviewRecovery: true };
+    if (kind === "previewRecovery") return reply.promise;
+  });
+  (await screen.findByRole("button", { name: "Review sync recovery" })).click();
+  await waitFor(() => expect(requests.at(-1).kind).toBe("previewRecovery"));
+  app.deactivate();
+  reply.resolve({ profileId: source, reviewId: "late", affectedProfileCount: 2 });
+  await waitFor(() => expect(requests.at(-1)).toEqual({ kind: "cancel", reviewId: "late" }));
+  expect(requests.map(r => r.kind)).toEqual(["profiles", "state", "previewRecovery", "cancel"]);
+  expect(screen.queryByRole("button", { name: "Rebuild sync identity" })).toBeNull();
+});
+
 it("reviews device-wide identity recovery, permits cancellation and only rebuilds after confirmation", async () => {
   let sequence = 0;
   let recovered = false;

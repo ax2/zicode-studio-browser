@@ -4,6 +4,7 @@ import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
 
 const labels = { userAgent: "User-Agent", searchEngine: "Search engine", verticalTabs: "Tab layout" };
 const bookmarkTransferLimit = 128;
+const uncertainResult = "Could not confirm the sync result. Check the current profile before trying again.";
 const staleReviewMessage = "Browser sync changed; review the operation again";
 const approvals = {
   pair: "Approve pairing",
@@ -284,7 +285,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         if (approved?.kind !== expectedKind ||
             (expectedKind === "send" && (typeof approved.transfer !== "string" || !approved.transfer.trim()))) {
           nextFocus = retryButton;
-          throw new Error("Could not confirm the sync result. Check the current profile before trying again.");
+          throw new Error(uncertainResult);
         }
         if (approved.kind === "send") {
           preview.append(textField("Encrypted transfer code", approved.transfer, true)[0]);
@@ -380,20 +381,34 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     await discard();
     if (!current()) return;
     const result = await call("previewRecovery");
-    if (!current() || result.profileId !== profileId) {
-      await request({ kind: "cancel", reviewId: result.reviewId });
-      return;
+    const { reviewId, affectedProfileCount } = result ?? {};
+    const hasReview = typeof reviewId === "string" && reviewId.trim().length > 0;
+    if (!current() || !hasReview || result?.profileId !== profileId ||
+        !Number.isSafeInteger(affectedProfileCount) || affectedProfileCount < 0) {
+      if (hasReview) {
+        try { await request({ kind: "cancel", reviewId }); } catch { /* The preview is unusable either way. */ }
+      }
+      if (!current()) return;
+      nextFocus = retryButton;
+      throw new Error("Browser sync preview is unavailable");
     }
-    review = result;
+    const pending = { reviewId };
+    review = pending;
     const consent = node("label", "I understand that all browser sync pairings on this device must be set up again.");
     const confirm = document.createElement("input");
     confirm.type = "checkbox";
     consent.prepend(confirm);
     const approve = button("Rebuild sync identity", () => {
-      if (!current() || review !== result || !confirm.checked) return;
+      if (!current() || review !== pending || !confirm.checked) return;
       void run(async () => {
-        await submitReview("approveRecovery", { confirmed: true }, current, retryButton);
-        if (current()) await refresh({ confirmation: "Browser sync identity rebuilt. Pair your devices again." });
+        const approved = await submitReview("approveRecovery", { confirmed: true }, current, retryButton);
+        if (!current()) return;
+        if (approved?.kind !== "identityRecovered") {
+          clearPreview();
+          nextFocus = retryButton;
+          throw new Error(uncertainResult);
+        }
+        await refresh({ confirmation: "Browser sync identity rebuilt. Pair your devices again." });
       });
     }, true);
     approve.disabled = true;
@@ -402,7 +417,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     actions.className = "ui-toolbar";
     actions.append(button("Cancel", () => void run(discard)), approve);
     const affected = node("p", "Browser profiles with saved sync information");
-    affected.append(document.createTextNode(` · ${result.affectedProfileCount}`));
+    affected.append(document.createTextNode(` · ${affectedProfileCount}`));
     preview.append(node("h3", "Review browser sync recovery"),
       node("p", "This affects all browser profiles on this device. Older transfer codes cannot be recovered."),
       affected, node("p", "Your bookmarks, settings, tabs and website data are kept."), consent, actions);
