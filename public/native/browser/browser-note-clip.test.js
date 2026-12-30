@@ -102,6 +102,44 @@ it.each(["page", "selection"])("opens the saved %s note with the original source
   }
 });
 
+it.each(["editing", "loading", "saved"])("pauses page note actions during draft verification while %s", async stage => {
+  const list = Promise.withResolvers(), review = Promise.withResolvers();
+  const writer = { notebooks: () => list.promise, save: vi.fn(async () => ({ id: "note" })), open: vi.fn() };
+  const dialog = showBrowserCapture(capture, vi.fn(), () => review.promise, () => writer);
+  const action = key => getByRole(dialog, "button", { name: t(key) });
+  const load = action("Save to Notes");
+  load.click();
+  const title = getByLabelText(dialog, t("Note title"));
+  title.value = "Keep this title";
+  const save = action("Save page to notebook");
+  const finishList = async () => {
+    list.resolve([{ id: "book", title: "Existing" }]);
+    await waitFor(() => expect(getByLabelText(dialog, t("Notebook")).value).toBe("book"));
+  };
+  if (stage !== "loading") await finishList();
+  if (stage === "saved") {
+    save.click();
+    await waitFor(() => action("Open saved note"));
+  }
+  const control = stage === "saved" ? action("Open saved note") : save;
+  action("Prepare chat draft").click();
+  if (stage === "loading") await finishList();
+  control.click();
+  expect(writer.save).toHaveBeenCalledTimes(stage === "saved" ? 1 : 0);
+  expect(writer.open).not.toHaveBeenCalled();
+  expect(control.matches(":disabled")).toBe(true);
+  expect(load.disabled).toBe(true);
+
+  action("Cancel draft preparation").click();
+  expect(control.matches(":disabled")).toBe(false);
+  expect(title.value).toBe("Keep this title");
+  expect(load.disabled).toBe(stage === "saved");
+  control.click();
+  expect(writer.save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ notebookId: "book", title: "Keep this title" }));
+  expect(writer.open).toHaveBeenCalledTimes(stage === "saved" ? 1 : 0);
+  review.resolve();
+});
+
 it("offers a named notebook when no notebook exists", async () => {
   const writer = { notebooks: async () => [], save: vi.fn(async () => ({ id: "note" })) };
   const dialog = showBrowserCapture(capture, vi.fn(), undefined, () => writer);

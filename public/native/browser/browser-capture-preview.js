@@ -13,7 +13,7 @@ import { browserTranslationSource } from "./browser-translation.js";
 
 export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWriter, comparison, opensChat = false, dock) {
   let busy = false, busyCount = 0;
-  let modelAssistant, compare, cancelDraft, draftCancelButton;
+  let modelAssistant, compare, clip, cancelDraft, draftCancelButton;
   const dialog = document.createElement(dock ? "section" : "dialog");
   dialog.className = dock ? "browser-capture-panel" : "browser-capture-dialog ui-panel";
   if (!dock) setCaptureName(dialog, "Page content");
@@ -232,6 +232,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     } else {
       for (const button of pausedActions.splice(0)) button.disabled = false;
     }
+    clip?.updateControls();
     modelAssistant?.controls();
     compare?.update?.();
   };
@@ -247,14 +248,13 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     isOpen, onPrepared: dismiss, direct: modelAssistant?.compare, canStart: () => !busy,
   });
   if (compare) actions.append(compare.button);
-  let clip;
   if (createNoteWriter) {
     const canSaveImageText = recognizeImage && (
       capture.page.images?.some(hasImageLocator) ||
       capture.page.frames?.some(frame => frame.imageLocator && frame.images?.some(hasImageLocator))
     );
     clip = createBrowserNoteClip({ capture, writer: createNoteWriter(isOpen), localize,
-      isOpen,
+      isOpen, canStart: () => !busy,
       canSaveImageText,
       onOpened: dock ? undefined : () => dismiss(),
       attachments,

@@ -82,6 +82,12 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     selectImageText.hidden = !missingImageText;
     save.disabled = !ready || missingImageText;
   }
+  function updateControls() {
+    const blocked = !canStart();
+    button.disabled = busy || saved || blocked;
+    panel.disabled = saved || blocked;
+    open.disabled = blocked;
+  }
   function holdActionFocus(control) {
     const initialFocus = document.activeElement;
     const hadActionFocus = initialFocus === control;
@@ -103,8 +109,8 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
         option("new", captureLabel("Create notebook", "option")));
       newTitle.hidden = notebook.value !== "new"; ready = true; updateScope(); setCaptureLabel(status, "");
     } catch (error) { if (isOpen()) showError(error); }
-    finally { busy = false; button.disabled = false; }
-    if (!isOpen() || panel.hidden) return;
+    finally { busy = false; updateControls(); }
+    if (!canStart() || !isOpen() || panel.hidden) return;
     if (ready && stillFocused()) notebook.focus();
     if (!ready && hadActionFocus && stillFocused()) button.focus({ preventScroll: true });
   });
@@ -123,7 +129,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
       saved = true; setCaptureLabel(status, "Saved to Notes. The source and capture time are included.");
       setCaptureLabel(save, "Saved to Notes");
     } catch (error) { showError(error); }
-    finally { busy = false; setBusy(false); panel.disabled = saved; button.disabled = saved; }
+    finally { busy = false; setBusy(false); updateControls(); }
     if (!isOpen() || panel.hidden) return;
     if (saved) {
       open.hidden = false; open.classList.remove("hidden");
@@ -139,5 +145,5 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     delete status.dataset.i18nText;
     status.textContent = String(error?.message ?? error);
   }
-  return { button, panel, open, updateScope };
+  return { button, panel, open, updateScope, updateControls };
 }
