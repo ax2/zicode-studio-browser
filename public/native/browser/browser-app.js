@@ -2054,7 +2054,7 @@ export function setupBrowserApp(options = {}) {
     },
     async canDeactivate() {
       if (libraryPanel?.canCloseBookmarkDraft && !await libraryPanel.canCloseBookmarkDraft()) return false;
-      assistant?.firstElementChild?.cancelBrowserModel?.();
+      assistant?.firstElementChild?.cancelBrowserWork?.();
       tabMenu?.close(); tabSearch?.close();
       await fullscreen?.leave(); await find?.close();
       ordering?.cancel(); deactivateBrowserPanels();
@@ -2062,7 +2062,7 @@ export function setupBrowserApp(options = {}) {
       return true;
     },
     deactivate() {
-      assistant?.firstElementChild?.cancelBrowserModel?.();
+      assistant?.firstElementChild?.cancelBrowserWork?.();
       tabMenu?.close(); tabSearch?.close();
       void fullscreen?.leave(); void find?.close();
       ordering?.cancel(); deactivateBrowserPanels();

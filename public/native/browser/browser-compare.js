@@ -60,7 +60,7 @@ export function createBrowserCompare({
       } else (panel.querySelector("input") ?? hint).focus();
     } else {
       if (restoreFocus) button.focus({ preventScroll: true });
-      if (pending && pending.trigger === read) cancelWork();
+      cancelRead();
     }
   }
   const collapse = () => setExpanded(false);
@@ -152,10 +152,10 @@ export function createBrowserCompare({
     reviewed = review.material();
     update();
   }
-  function finish(job) {
+  function finish(job, returnFocus = true) {
     if (pending !== job) return;
     if (!review) watchedSources = undefined;
-    const restoreFocus = isOpen() && document.activeElement === cancel;
+    const restoreFocus = returnFocus && isOpen() && document.activeElement === cancel;
     pending = null;
     setBusy(false);
     update();
@@ -179,12 +179,16 @@ export function createBrowserCompare({
     }
     finally { finish(job); }
   }
-  function cancelWork() {
-    if (!pending || !isOpen()) return;
+  function cancelWork(returnFocus = true) {
+    if (!pending) return;
     setLabel(status, "Comparison cancelled. Your selections are kept.");
-    finish(pending);
+    finish(pending, returnFocus);
   }
-  cancel.addEventListener("click", cancelWork);
+  function cancelRead() {
+    // Handing off a prepared draft can itself switch applications.
+    if (pending && pending.trigger === read) cancelWork(false);
+  }
+  cancel.addEventListener("click", () => cancelWork());
   panel.addEventListener("keydown", event => {
     if (!pending || event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
     event.preventDefault(); event.stopPropagation();
@@ -224,5 +228,5 @@ export function createBrowserCompare({
     });
   });
   update();
-  return { button, panel, collapse, update, checkSources };
+  return { button, panel, collapse, update, checkSources, cancelRead };
 }
