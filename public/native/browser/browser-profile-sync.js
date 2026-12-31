@@ -4,6 +4,9 @@ import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
 
 const labels = { userAgent: "User-Agent", searchEngine: "Search engine", verticalTabs: "Tab layout" };
 const bookmarkTransferLimit = 128;
+
+import { createBookmarkSelectionReview } from "./browser-bookmark-selection-review.js";
+
 const uncertainResult = "Could not confirm the sync result. Check the current profile before trying again.";
 const staleReviewMessage = "Browser sync changed; review the operation again";
 const approvals = {
@@ -265,6 +268,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const selected = node("p");
     pending.refreshProfile = () => {
       selected.textContent = t("Selected profile") + " · " + target.selectedOptions[0].textContent;
+      pending.selectionReview?.refreshLanguage();
     };
     pending.refreshProfile();
     const hasChanges = Object.keys(details.linkChanges ?? {}).length > 0;
@@ -323,6 +327,8 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         : hasChanges
         ? "Select entries to add or restore. Review the arrows and choose a version for each conflict."
         : "Selected entries will be added to this window's bookmarks."), bookmarkSelection.element);
+      pending.selectionReview = createBookmarkSelectionReview(bookmarkSelection, approve, details.restoring);
+      preview.append(pending.selectionReview.element);
       if (details.restoring) {
         preview.append(node("p", "Restoring saves a new local version. Other bookmarks and pairing stay unchanged."));
       } else {
