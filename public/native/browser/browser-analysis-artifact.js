@@ -1,3 +1,4 @@
+import { attachmentLines } from "./browser-analysis-attachments.js";
 import { t, openSavedArtifact } from "../studio-browser-sdk.js";
 import { analysisWebUrl, browserAnalysisLabel, browserAnalysisPageSource } from "./browser-analysis-source.js";
 import { browserTranslationDetails } from "./browser-translation.js";
@@ -41,6 +42,7 @@ export function browserAnalysisArtifact(capture, analysis) {
     details.push(`${t("Document revision")}: ${source.documentRevision}`,
       ...browserTranslationDetails(analysis.translation).map(([label, value]) => `${t(label)}: ${value}`));
   }
+  details.push(...attachmentLines(analysis.attachments));
   details.push(`${t("Captured at")}: ${source.capturedAt}`, `${t("Generated at")}: ${analysis.generatedAt}`, "", analysis.text);
   return {
     pluginId: "com.zicode.artifacts", kind: "report",
@@ -51,6 +53,7 @@ export function browserAnalysisArtifact(capture, analysis) {
       source,
       ...(analysis.kind === "comparison" ? { sources: analysis.sources } : {}),
       analysis: { kind: analysis.kind, generatedAt: analysis.generatedAt, question: analysis.question || "",
+        ...(analysis.attachments && { attachments: analysis.attachments }),
         ...(analysis.translation && { translation: analysis.translation }),
         ...(analysis.selectionOnly && { selectionOnly: true, selectionTruncated: Boolean(capture.page.selectionTruncated) }),
         model: { provider: analysis.model.provider, modelId: analysis.model.modelId } } },

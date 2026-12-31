@@ -1,3 +1,4 @@
+import { attachmentLines } from "./browser-analysis-attachments.js";
 import { t } from "../studio-browser-sdk.js";
 import { pageImageDescription, pageMetadataRows } from "./browser-capture-media.js";
 import { matchesImageTextSource } from "./browser-capture-status.js";
@@ -133,6 +134,7 @@ function browserAnalysisNoteContent(source, analysis, capture) {
     analysis.selectionOnly && capture.page.selectionTruncated && t("Selected text was shortened"),
     source.textTruncated && t("Page content was shortened"),
     ...browserTranslationDetails(analysis.translation).map(([label, value]) => line(label, value)),
+    ...attachmentLines(analysis.attachments),
     ...sources,
     `### ${t("Browser model answer")}`,
     quotedPageText(analysis.text),

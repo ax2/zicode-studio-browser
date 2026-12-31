@@ -1,3 +1,4 @@
+import { appendAnswerAttachments } from "./browser-analysis-attachments.js";
 import { t, randomId } from "../studio-browser-sdk.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
@@ -284,8 +285,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       verifyText ? "Checking the reviewed page…" : "Sending reviewed page content to the selected model…");
     try {
       // Build the exact reviewed message before any asynchronous check.
+      const pageRequest = kind === "analysis" || kind === "summary" ? prompt(kind === "summary") : undefined;
+      const pagePrompt = typeof pageRequest === "string" ? pageRequest : pageRequest?.prompt;
       const textPrompt = visual ? undefined : reviewedComparison?.prompt ??
-        (targetLanguage ? browserTranslationPrompt(translationSource, targetLanguage) : prompt(kind === "summary"));
+        (targetLanguage ? browserTranslationPrompt(translationSource, targetLanguage) : pagePrompt);
       if (textPrompt && !promptFits(textPrompt)) {
         status.textContent = t("This request exceeds the model input limit. Use less text or fewer attachments.");
         return;
@@ -325,6 +328,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       if (targetLanguage) {
         analysis.translation = { language: targetLanguage, scope: translationSource.scope, truncated: translationSource.truncated };
       }
+      if (pageRequest?.attachments) analysis.attachments = pageRequest.attachments;
       imageReview.showResult(visual?.preview);
       if (visual) {
         const { source, pageUrl, capturedAt, documentRevision, frame } = visual.preview;
@@ -346,6 +350,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         ? ` · ${value.usage.totalTokens} ${t("tokens")}` : "";
       const languageLabel = targetLanguage ? `${t(browserTranslationLanguages[targetLanguage])} · ` : "";
       answerModel.hidden = false; answerModel.textContent = languageLabel + name(value.model) + tokens;
+      appendAnswerAttachments(answerModel, analysis.attachments);
       status.textContent = "";
     } catch (reason) {
       if (!current() || mine !== generation) return;
