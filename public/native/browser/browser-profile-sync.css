@@ -4,6 +4,18 @@
 .browser-profile-sync textarea { box-sizing: border-box; width: 100%; }
 .browser-profile-sync section { margin-block: var(--space-3); }
 .browser-profile-sync code, .browser-profile-sync dd { overflow-wrap: anywhere; white-space: pre-wrap; }
+.browser-profile-sync .browser-sync-device {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+.browser-profile-sync .browser-sync-device > span { font-weight: 600; }
+.browser-profile-sync .browser-sync-device code { word-break: break-all; text-wrap: balance; }
+.browser-profile-sync .browser-sync-review-jump { display: block; margin-block: var(--space-2); }
+.browser-profile-sync h3 { scroll-margin-block-start: var(--space-3); }
 .browser-profile-sync dd { margin-inline-start: var(--space-3); }
 .browser-profile-sync > p:empty, .browser-profile-sync > section:empty { display: none; }
 .browser-bookmark-sync-tree ul { margin-block: var(--space-1); padding-inline-start: var(--space-4); list-style: none; }
