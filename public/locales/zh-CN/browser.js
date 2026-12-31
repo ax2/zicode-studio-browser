@@ -579,6 +579,7 @@ export default {
   "Keep the last 10 settings versions until this pairing is revoked.": "保留最近 10 个设置版本，撤销配对时清空。",
   "This settings version is unavailable. Review another version.": "此设置版本不可用，请选择其他版本。",
   "This bookmark version is unavailable. Review another version.": "此书签版本不可用，请选择其他版本。",
+  "entry": "项",
   "entries": "项",
   "Local value": "本机",
   "Other device": "对方设备",

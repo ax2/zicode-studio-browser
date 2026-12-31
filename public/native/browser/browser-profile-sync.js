@@ -119,7 +119,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     preview.replaceChildren();
   }
   function refreshLanguage() {
-    for (const [option, prefix] of versionLabels) option.textContent = prefix + t("entries");
+    for (const [option, label] of versionLabels) option.textContent = label();
     visibleTree?.refreshLanguage();
     review?.refreshProfile?.();
   }
@@ -143,7 +143,15 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
+  function clearVersionError() {
+    if (error.parentNode !== content) return;
+    error.textContent = "";
+    delete error.dataset.i18nText;
+    close.before(error);
+  }
+
   function discardOnEdit(kind) {
+    if (kind === "previewBookmarkHistory") clearVersionError();
     if (review?.kind !== kind) return;
     // Invalidate locally before awaiting the host. Keep the field editable during cancellation.
     void discard().catch(() => {});
@@ -152,6 +160,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function run(task) {
     if (busy || !dialog.open) return;
     busy = content.inert = preview.inert = target.disabled = close.disabled = true;
+    clearVersionError();
     status.textContent = error.textContent = "";
     try {
       await task();
@@ -162,6 +171,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       if (dialog.open && nextConfirmation) status.textContent = t(nextConfirmation);
       nextConfirmation = undefined;
       if (dialog.open && nextFocus?.isConnected) nextFocus.focus();
+      if (dialog.open && error.parentNode === content) error.scrollIntoView?.({ block: "nearest" });
       nextFocus = undefined;
     }
   }
@@ -207,7 +217,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
-  async function reviewOperation(kind, args, retryButton) {
+  async function reviewOperation(kind, args, retryButton, versionCount) {
     // Keep the sender choices visible until the Host returns a valid preview.
     const bookmarkSend = kind === "previewBookmarkSend";
     const expectedRows = bookmarkSend && visibleTree.transferRows(args.bookmarkIds);
@@ -237,6 +247,10 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         throw new Error("Browser sync preview is unavailable");
       }
       if (receivingBookmarks || bookmarkSend) {
+        // The stored count covers the whole tree, including empty folders and excluded entries.
+        if (kind === "previewBookmarkHistory" && details.tree?.folders?.length + details.tree?.bookmarks?.length !== versionCount) {
+          throw new Error("This bookmark version is unavailable. Review another version.");
+        }
         bookmarkTree = createBookmarkSyncTree(details.tree, receivingBookmarks ? {
           selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions,
           linkChanges: details.linkChanges, onSelection: () => updateApproval(),
@@ -248,6 +262,10 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     } catch (cause) {
       nextFocus = retryButton;
       try { await request({ kind: "cancel", reviewId }); } catch { /* Keep the original preview error. */ }
+      if (current() && kind === "previewBookmarkHistory") {
+        retryButton.after(error);
+        error.dataset.i18nText = cause.message;
+      }
       throw cause;
     }
     if (bookmarkSend) clearPreview();
@@ -523,6 +541,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       const available = historyItems.filter(item =>
         typeof item?.id === "string" && item.id.trim() && !duplicates.has(item.id) &&
         Number.isSafeInteger(item.count) && item.count >= 0 &&
+        (kind !== "previewBookmarkHistory" || (item.count > 0 && item.count <= bookmarkTransferLimit)) &&
         Number.isSafeInteger(item.created) && Number.isFinite(new Date(item.created * 1000).getTime()));
       if (available.length !== items.length || !Array.isArray(items)) {
         content.append(node("p", kind === "previewBookmarkHistory"
@@ -537,13 +556,19 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         // Same-second saves can have the same count. Keep the host's order across locale changes.
         const number = available.length > 1 ? "#" + (index + 1) + " · " : "";
         const prefix = number + new Date(created * 1000).toLocaleString() + " · " + count + " ";
-        const option = new Option(prefix + t("entries"), id);
-        versionLabels.set(option, prefix);
+        const versionLabel = () => prefix + t(count === 1 ? "entry" : "entries");
+        const option = new Option(versionLabel(), id);
+        versionLabels.set(option, versionLabel);
         versions.add(option);
       }
       versions.onchange = () => discardOnEdit(kind);
       history.append(versions);
-      content.append(history, reviewButton(action, kind, () => ({ snapshot: versions.value })));
+      const restore = button(action, () => void run(() => {
+        const version = available[versions.selectedIndex];
+        if (!version || version.id !== versions.value) throw new Error("Browser sync preview is unavailable");
+        return reviewOperation(kind, { snapshot: version.id }, restore, version.count);
+      }));
+      content.append(history, restore);
     }
     content.append(peer, paired, scope, send);
     appendVersions(state.settingHistory, "Local settings versions", "Preview settings version", "previewSettingHistory");
