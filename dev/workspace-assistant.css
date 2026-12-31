@@ -1,0 +1,24 @@
+/* Only the standalone sample can share the space reserved for WebView2 file selection. */
+@container (max-width: 800px) {
+  .browser-page-area > .browser-assistant {
+    flex-basis: min(46%, 18rem);
+  }
+}
+
+@media (max-width: 50rem) and (max-height: 26rem) {
+  #devbar:not(:has(> .demo-session-conflict)) #mode {
+    order: 1;
+  }
+
+  /* Count the space left by the tab strip, including vertical tabs. */
+  .browser-page-area:has(> .browser-assistant:not([hidden])) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--space-12) * 4)), 1fr));
+    grid-auto-rows: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+
+  .browser-page-area > .browser-assistant {
+    margin: 0;
+  }
+}
