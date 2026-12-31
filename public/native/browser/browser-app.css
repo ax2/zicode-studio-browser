@@ -86,6 +86,9 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-assistant .browser-capture-text { block-size: calc(var(--space-12) * 2); }
 .browser-assistant .browser-compare-preview textarea { block-size: calc(var(--space-12) * 2); }
 .browser-assistant .browser-capture-question { display: block; margin-block: var(--space-2); }
+.browser-capture-scope { display: flex; align-items: center; gap: var(--space-2); }
+.browser-capture-scope input { flex-shrink: 0; }
+.browser-capture-scope span { min-inline-size: 0; overflow-wrap: anywhere; }
 .browser-capture-panel:has(> .browser-compare:not([hidden])) > :is(.browser-capture-question, .browser-capture-text, .browser-capture-links, .browser-capture-tables, .browser-capture-media, .browser-capture-frames),
 .browser-capture-panel:has(> .browser-compare:not([hidden])) .browser-capture-prepare { display: none; }
 @container (max-width: 800px) {

@@ -1882,15 +1882,16 @@ export function setupBrowserApp(options = {}) {
       if (!questions.size) questionDrafts.delete(tab.id);
     };
     const questionDraft = onPrepareDraft && capture.documentRevision && {
-      value: savedQuestions()?.get(draftKey()) ?? "",
-      remember(value) {
+      value: "",
+      ...savedQuestions()?.get(draftKey()),
+      remember(value, selectionOnly) {
         if (!ownsQuestion()) return;
         if (!value.trim()) {
           clearQuestion();
           return;
         }
         const questions = savedQuestions() ?? new Map();
-        questions.set(draftKey(), value);
+        questions.set(draftKey(), { value, selectionOnly });
         questionDrafts.set(tab.id, questions);
       },
       clear: clearQuestion,

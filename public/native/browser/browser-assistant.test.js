@@ -679,19 +679,26 @@ it("keeps both unsent questions when switching Chat sessions on the same page", 
     await waitFor(() => expect(question().value).toBe(text));
   };
   const close = () => panel.getByRole("button", { name: "Close" }).click();
+  const scope = () => panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
   enter("First conversation question");
+  scope().click();
   close();
   await open("b", "");
+  expect(scope().checked).toBe(false);
   enter("Second conversation question");
   close();
   await open("a", "First conversation question");
+  expect(scope().checked).toBe(true);
   panel.getByRole("button", { name: "Prepare chat draft" }).click();
   await waitFor(() => expect(assistant.hidden).toBe(true));
   expect(handoff.mock.calls[0][0].prompt).toContain("First conversation question");
   expect(handoff.mock.calls[0][0].prompt).not.toContain("Second conversation question");
+  expect(handoff.mock.calls[0][0].prompt).not.toContain(capture.page.text);
   await open("a", "");
+  expect(scope().checked).toBe(false);
   close();
   await open("b", "Second conversation question");
+  expect(scope().checked).toBe(false);
 });
 
 it("keeps a stale question out of a different Chat session while the original preview is open", async () => {
@@ -752,11 +759,44 @@ it.each(["chat", "summary"])("preserves only the question that was not transferr
   const text = "Draft me later";
   question().value = text;
   question().dispatchEvent(new Event("input", { bubbles: true }));
+  const scope = () => panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  scope().click();
   panel.getByRole("button", { name: intent === "chat" ? "Prepare chat draft" : "Prepare summary draft" }).click();
   await waitFor(() => expect(assistant.hidden).toBe(true));
   expect(handoff).toHaveBeenCalledOnce();
   getByRole(host, "button", { name: "Read page" }).click();
   await waitFor(() => expect(question().value).toBe(intent === "chat" ? "" : text));
+  expect(scope().checked).toBe(intent !== "chat");
+});
+
+it.each(["ask", "summarize"])("uses only the latest selection for a restored question (%s)", async action => {
+  const modelGateway = comparisonGateway(), handoff = vi.fn();
+  let selection = "Original passage";
+  const { host, assistant } = await openControlledAssistant({
+    target: browserComparisonSession, handoff, modelGateway,
+    capturePage: source => ({ ...source, page: { ...source.page, selection, textTruncated: true } }),
+  });
+  const panel = within(assistant);
+  const button = name => panel.getByRole("button", { name });
+  const question = panel.getByRole("textbox", { name: "Question about this page" });
+  panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" }).click();
+  question.value = "Explain this";
+  question.dispatchEvent(new Event("input"));
+  button("Close").click();
+  selection = "Current passage";
+  getByRole(host, "button", { name: "Read page" }).click();
+  const preview = await panel.findByRole("textbox", { name: "Selected text" });
+  expect(preview.value).toBe(selection);
+  expect(panel.getByText("Page content was shortened").hidden).toBe(true);
+  const send = button(`Send selection and ${action}`);
+  await waitFor(() => expect(send.disabled).toBe(false));
+  send.click();
+  await waitFor(() => expect(modelRequests(modelGateway)).toHaveLength(1));
+  const prompt = modelRequests(modelGateway)[0][1].prompt;
+  expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toMatchObject({ selectionOnly: true, selection });
+  expect(prompt).not.toContain("Original passage");
+  expect(prompt).not.toContain(capture.page.text);
+  expect(handoff).not.toHaveBeenCalled();
 });
 
 it("cancels a page draft while rereading its source and preserves the question and attachments", async () => {
