@@ -10,7 +10,7 @@ function button(value, listener) {
   element.className = "ui-button ui-button--secondary ui-button--sm"; label(element, value);
   element.addEventListener("click", listener); return element;
 }
-const name = model => model.alias ? `${model.alias} · ${model.provider} / ${model.modelId}` : `${model.provider} / ${model.name || model.modelId}`;
+const name = model => model.provider === "app-local" ? `${model.name} / ${model.modelId}` : model.alias ? `${model.alias} · ${model.provider} / ${model.modelId}` : `${model.provider} / ${model.name || model.modelId}`;
 const selectionKey = selection => selection ? JSON.stringify([selection.provider, selection.modelId]) : "";
 const modelErrorCode = reason => reason?.code === "browser_model_context_changed" ? reason.code :
   reason instanceof Error ? reason.message : String(reason ?? "");
