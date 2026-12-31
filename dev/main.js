@@ -76,9 +76,8 @@ function drawPage(url, range, documentChinese) {
 }
 const browserHost = createHost(persistent ? native : memory(), viewport.render, report, { onZoom: viewport.onZoom });
 const app = setupBrowserApp({ ...browserHost, ...offlineDrafts() });
-const workspace = byId("app");
-app.renderContent(workspace);
-const assistant = workspace.querySelector(".browser-assistant");
+app.renderContent(byId("app"));
+const assistant = byId("app").querySelector(".browser-assistant");
 if (assistant) {
   const stopAssistantLayout = keepAssistantFocusVisible(assistant);
   import.meta.hot?.dispose(stopAssistantLayout);
