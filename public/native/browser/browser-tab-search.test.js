@@ -58,6 +58,55 @@ it.each([false, true])("reveals the focused match on resize without selecting or
   }
 });
 
+it.each([
+  ["about:blank", "blank"],
+  [`说明 ${t("Local document")}`, "text"],
+  [`说明 ${t("Local PDF")}`, "pdf"],
+])("keeps local files out of placeholder matches and selects %s by ID", async (query, expected) => {
+  mockDialog();
+  const onSelect = vi.fn(), onClose = vi.fn();
+  const doc = document.createElement("pre");
+  doc.textContent = "synthetic-content";
+  const tabs = [
+    { id: "text", title: "说明.txt", url: "about:blank", localDocument: doc },
+    { id: "pdf", title: "说明.pdf", url: "https://studio-local-pdf.invalid/internal-fixture", localPdf: true },
+    { id: "blank", title: "New tab", url: "about:blank" },
+    { id: "unnamed", title: "https://studio-local-pdf.invalid/internal-fixture", url: "https://studio-local-pdf.invalid/internal-fixture", localPdf: true },
+  ];
+  const dialog = showBrowserTabSearch({
+    getTabs: () => tabs, getActive: () => "text", getIcon: () => undefined, onSelect, onClose,
+  });
+  const input = getByRole(dialog, "searchbox");
+  const results = () => [...dialog.querySelectorAll(".browser-tab-search-result")];
+  const filter = value => fireEvent.input(input, { target: { value } });
+  translateDocument(dialog);
+  const [text, pdf, blank, unnamed] = results();
+  expect(text.getAttribute("aria-current")).toBe("true");
+  for (const [row, label] of [[text, t("Local document")], [pdf, t("Local PDF")]]) {
+    expect(row.querySelector(".browser-tab-search-url").textContent).toBe(label);
+    expect(row.title).toContain(label);
+    expect(row.outerHTML).not.toMatch(/about:blank|studio-local-pdf|internal-fixture|synthetic-content/);
+  }
+  expect(blank.title).toBe("about:blank");
+  expect(unnamed.title).toBe(`${t("Untitled")}\n${t("Local PDF")}`);
+  expect(unnamed.outerHTML).not.toContain("studio-local-pdf");
+  for (const absent of ["studio-local-pdf", "internal-fixture", "synthetic-content"]) {
+    filter(absent);
+    expect(results()).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSelect).not.toHaveBeenCalled();
+  }
+  filter(query);
+  expect(results()).toHaveLength(1);
+  const position = tabs.findIndex(tab => tab.id === expected) + 1;
+  expect(results()[0].querySelector(".browser-tab-search-position").textContent).toBe(String(position));
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(onClose).toHaveBeenCalledWith(expected));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith(expected);
+  expect(tabs[0].localDocument).toBe(doc);
+  expect(tabs[1].url).toBe("https://studio-local-pdf.invalid/internal-fixture");
+});
+
 it("filters across title and address and switches by the exact tab identity", async () => {
   mockDialog();
   const onSelect = vi.fn().mockResolvedValue(undefined), onClose = vi.fn();

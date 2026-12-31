@@ -5,6 +5,15 @@ import { createTabMatcher } from "./browser-tab-match.js";
 import { createTabGroupLabel, tabGroupBadge } from "./browser-tab-group-labels.js";
 import { handleTabSearchKey } from "./browser-tab-search-keys.js";
 
+// Local views use about:blank or a host-only PDF address to load content.
+// Keep the file name and type, never the transport address or document node.
+function tabForSearch(tab) {
+  if (!tab.localDocument && !tab.localPdf) return tab;
+  const localFileLabel = tab.localPdf ? t("Local PDF") : t("Local document");
+  const title = !tab.title || tab.title === tab.url ? t("Untitled") : tab.title;
+  return { id: tab.id, group: tab.group, title, localFileLabel };
+}
+
 export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, onClose, closed = false }) {
   const element = (tag, className = "", text = "") => {
     const node = document.createElement(tag);
@@ -49,7 +58,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   }
 
   function render() {
-    const tabs = getTabs();
+    const tabs = getTabs().map(tabForSearch);
     const groupLabel = createTabGroupLabel(tabs);
     matches = match(tabs, input.value, groupLabel);
     results.replaceChildren();
@@ -72,7 +81,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
       details.append(line, url);
       const button = element("button", "ui-button ui-button--ghost browser-tab-search-result");
       button.type = "button";
-      button.title = tab.url;
+      button.title = tab.localFileLabel ? `${tab.title}\n${address}` : tab.url;
       if (!closed && tab.id === active) {
         button.setAttribute("aria-current", "true");
         line.append(element("span", "browser-tab-search-current", t("Current")));
