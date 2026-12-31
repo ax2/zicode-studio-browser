@@ -103,7 +103,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
     if (ready) { notebook.focus(); return; }
     setCaptureLabel(status, "Loading…");
     const { hadActionFocus, stillFocused } = holdActionFocus(button);
-    busy = true; button.disabled = true;
+    busy = true; button.disabled = true; setBusy(true, "setup");
     try {
       const notebooks = await writer.notebooks(); if (!isOpen()) return;
       createOption = option("", captureLabel("Create notebook", "option"));
@@ -111,7 +111,7 @@ export function createBrowserNoteClip({ capture, writer, setBusy, isOpen, attach
         createOption);
       newTitle.hidden = !createOption.selected; ready = true; updateScope(); setCaptureLabel(status, "");
     } catch (error) { if (isOpen()) showError(error); }
-    finally { busy = false; updateControls(); }
+    finally { busy = false; setBusy(false, "setup"); updateControls(); }
     if (!canStart() || !isOpen() || panel.hidden) return;
     if (ready && stillFocused()) notebook.focus();
     if (!ready && hadActionFocus && stillFocused()) button.focus({ preventScroll: true });

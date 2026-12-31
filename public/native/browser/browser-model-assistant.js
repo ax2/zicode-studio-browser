@@ -160,7 +160,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       writer: notes.writer(isOpen, result),
       isOpen,
       canStart: () => !busy && canStart(),
-      setBusy(value) { busy = value; setBusy(value); controls(); },
+      setBusy(value, scope) {
+        if (scope === "setup") return setBusy(value, scope);
+        busy = value; setBusy(value); controls();
+      },
     });
     noteSlot.append(clip.button, clip.panel, clip.open);
   }
@@ -191,7 +194,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   }
   async function load() {
     if (busy || !canStart() || !current()) return;
-    const mine = ++generation; busy = true; controls(); status.textContent = t("Loading models…");
+    const mine = ++generation; busy = true; setBusy(true, "setup"); controls(); status.textContent = t("Loading models…");
     try {
       const value = await actions.load();
       if (!current() || mine !== generation) return;
@@ -202,13 +205,16 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         status.textContent = browserModelError(reason);
       }
     }
-    finally { if (current() && mine === generation) { busy = false; controls(); } }
+    finally {
+      setBusy(false, "setup");
+      if (current() && mine === generation) { busy = false; controls(); }
+    }
   }
   select.addEventListener("change", async () => {
     if (busy || !canStart() || !snapshot || !current()) return;
     const before = snapshot;
     const selection = select.value ? (() => { const [provider, modelId] = JSON.parse(select.value); return { provider, modelId }; })() : null;
-    busy = true; controls(); status.textContent = "";
+    busy = true; setBusy(true, "setup"); controls(); status.textContent = "";
     try {
       const value = await actions.save(selection, before.revision);
       if (current()) {
@@ -227,7 +233,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         status.textContent = browserModelError(reason);
       }
     }
-    finally { if (current()) { busy = false; controls(); } }
+    finally {
+      setBusy(false, "setup");
+      if (current()) { busy = false; controls(); }
+    }
   });
   function clearImage() {
     reviewed = undefined;

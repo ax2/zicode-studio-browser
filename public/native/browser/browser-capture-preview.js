@@ -213,8 +213,14 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     actions.append(draftCancelButton);
   }
   const pausedActions = [];
-  const setBusy = value => {
-    busyCount = Math.max(0, busyCount + (value ? 1 : -1));
+  const collapse = dock?.canResume ? createAssistantCollapse(dialog, dock) : null;
+  let setupCount = 0;
+  const setBusy = (value, operation) => {
+    // Model preferences and notebook lists can load alongside drafts without locking the editor.
+    const delta = value ? 1 : -1;
+    if (operation === "setup") setupCount += delta;
+    else busyCount = Math.max(0, busyCount + delta);
+    if (collapse) collapse.disabled = setupCount > 0 || busyCount > 0;
     const next = busyCount > 0;
     if (next === busy) return;
     busy = next;
@@ -226,7 +232,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     }
     if (busy) {
       for (const button of actions.querySelectorAll("button:not(:disabled)")) {
-        if (button === draftCancelButton) continue;
+        if (button === draftCancelButton || button === collapse) continue;
         button.disabled = true;
         pausedActions.push(button);
       }
@@ -268,7 +274,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     compare.button.addEventListener("click", () => { if (!compare.panel.hidden) clip.panel.hidden = true; });
     clip.button.addEventListener("click", compare.collapse);
   }
-  if (dock?.canResume) actions.append(createAssistantCollapse(dialog, dock));
+  if (collapse) actions.append(collapse);
   actions.append(close);
   dialog.append(title, source);
   if (dock) dialog.append(time);

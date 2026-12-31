@@ -20,7 +20,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function open() {
+async function open(modelGateway) {
   setLocale("en");
   const root = document.createElement("main");
   document.body.append(root);
@@ -46,7 +46,7 @@ async function open() {
     return {};
   });
   app = setupBrowserApp({
-    invoke, getTarget: () => target, onPrepareDraft: handoff,
+    invoke, getTarget: () => target, onPrepareDraft: handoff, modelGateway,
     listen: async (_name, callback) => { emit = payload => callback({ payload }); },
   });
   app.renderContent(root);
@@ -172,6 +172,69 @@ it("only hands off the reviewed selection after expanding and explicitly request
   const { prompt } = handoff.mock.calls[0][0];
   expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toMatchObject({ selectionOnly: true, selection: "Review" });
   expect(prompt).not.toContain("whole manual");
+});
+
+it("waits for both model and notebook setup without blocking edits or dropping a saved preference", async () => {
+  const models = Promise.withResolvers(), books = Promise.withResolvers(), save = Promise.withResolvers();
+  const model = { provider: "fixture", modelId: "local", name: "Local" };
+  const data = { revision: "a", models: [model], effectiveBrowserModel: model };
+  const call = vi.fn(operation => {
+    if (operation === "get_module_models") return models.promise;
+    if (operation === "save_module_model") return save.promise;
+    throw Error("Unexpected model call");
+  });
+  const fetch = vi.fn(() => books.promise);
+  vi.stubGlobal("fetch", fetch);
+  const { panel, host, fold, question, trigger, read } = await open({ call });
+  await waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+  expect(fold.disabled).toBe(true);
+  expect(question.disabled).toBe(false);
+  expect(panel.getByRole("button", { name: "Close" }).disabled).toBe(false);
+  panel.getByRole("button", { name: "Save to Notes" }).click();
+  await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+  const modelSelect = panel.getByRole("combobox", { name: "Browser model" });
+  models.resolve({ ok: true, data });
+  await waitFor(() => expect(modelSelect.disabled).toBe(false));
+  expect(fold.disabled).toBe(true);
+  books.resolve(Response.json({ snapshot: { notebooks: [{ id: "example", title: "Reading" }] } }));
+  await waitFor(() => expect(fold.disabled).toBe(false));
+  expect(panel.getByRole("option", { name: "Reading" })).toBeTruthy();
+  const next = JSON.stringify([model.provider, model.modelId]);
+  fireEvent.change(modelSelect, { target: { value: next } });
+  expect(fold.disabled).toBe(true);
+  fold.click();
+  expect(host.hidden).toBe(false);
+  save.resolve({ ok: true, data: { ...data, revision: "b", browser: model } });
+  await waitFor(() => expect(fold.disabled).toBe(false));
+  fold.click();
+  expect(host.hidden).toBe(true);
+  trigger.click();
+  expect(modelSelect.value).toBe(next);
+  expect(modelSelect.disabled).toBe(false);
+  expect(call.mock.calls.map(([op]) => op)).toEqual(["get_module_models", "save_module_model"]);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a pending draft visible after a background lookup fails", async () => {
+  const lookup = Promise.withResolvers(), review = Promise.withResolvers();
+  const call = vi.fn(() => lookup.promise);
+  const { panel, fold, read, host, trigger } = await open({ call });
+  await waitFor(() => expect(call).toHaveBeenCalledTimes(1));
+  read.mockReturnValueOnce(review.promise);
+  panel.getByRole("button", { name: "Prepare chat draft" }).click();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  lookup.resolve({ ok: false, error: "module_model_unavailable" });
+  await waitFor(() => expect(host.textContent).not.toContain("Loading models…"));
+  expect(fold.disabled).toBe(true);
+  panel.getByRole("button", { name: "Cancel draft preparation" }).click();
+  expect(fold.disabled).toBe(false);
+  fold.click();
+  expect(host.hidden).toBe(true);
+  trigger.click();
+  expect(panel.getByRole("button", { name: "Load Pi models" }).disabled).toBe(false);
+  expect(call).toHaveBeenCalledTimes(1);
+  review.resolve(capture);
 });
 
 it("keeps cancellation available while the reviewed draft is being checked", async () => {

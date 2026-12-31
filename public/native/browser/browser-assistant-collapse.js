@@ -38,7 +38,7 @@ export function createAssistantCollapse(panel, dock) {
     if (event.target !== button) previousFocus = event.target;
   });
   button.addEventListener("click", () => {
-    if (panel.parentNode !== host || host.hidden || panel.getAttribute("aria-busy") === "true") return;
+    if (panel.parentNode !== host || host.hidden || button.disabled) return;
     scrollTop = host.scrollTop;
     host.hidden = true;
     setAssistantTrigger(trigger, "collapsed");
