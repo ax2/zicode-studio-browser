@@ -1,12 +1,13 @@
 import { randomId, t } from "../studio-browser-sdk.js";
 import { labelControl } from "./browser-control-labels.js";
+import { createSessionCapacity } from "./browser-session-capacity.js";
 import { sessionAddressLabel } from "./browser-session-selection.js";
 import { createTabGroupLabel } from "./browser-tab-group-labels.js";
 import { createTabMatcher } from "./browser-tab-match.js";
 import { groupBrowserTabs } from "./browser-tab-order.js";
 
 // Search moves within the complete review. The host only accepts the whole file.
-function createPreviewFind({ entries, list, apply, make }) {
+function createPreviewFind({ entries, list, apply, note, make }) {
   const match = createTabMatcher();
   const id = `session-preview-${randomId()}`;
   const tools = make("div");
@@ -20,10 +21,6 @@ function createPreviewFind({ entries, list, apply, make }) {
   input.setAttribute("aria-controls", id);
   const count = make("span");
   count.setAttribute("role", "status");
-  const note = make("p");
-  note.className = "browser-session-find-note";
-  note.id = `${id}-scope`;
-  apply.setAttribute("aria-describedby", note.id);
   let matches = [], index = 0, active;
   function direction(glyph, name, step) {
     const button = make("button");
@@ -39,7 +36,6 @@ function createPreviewFind({ entries, list, apply, make }) {
   tools.append(input, count, previous, next);
 
   function refresh() {
-    note.textContent = t("All {count} tabs will be added. Search only locates entries.").replace("{count}", entries.length);
     count.textContent = matches.length ? `${index + 1} / ${matches.length}` : input.value.trim() ? t("No matches") : "";
   }
   function revealMatch() {
@@ -90,10 +86,8 @@ function createPreviewFind({ entries, list, apply, make }) {
     event.preventDefault();
     event.stopPropagation();
   });
-  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(revealMatch) : null;
-  resize?.observe(list);
   locate();
-  return { tools, note, refresh, input, dispose: () => resize?.disconnect() };
+  return { tools, refresh, input, revealMatch };
 }
 
 export function showSessionPreview({ preview, review, existing, apply, make }) {
@@ -118,8 +112,10 @@ export function showSessionPreview({ preview, review, existing, apply, make }) {
     return { url: tab.url, group: { name } };
   });
   preview.append(profile, counts);
-  const find = entries.length > 1 && createPreviewFind({ entries, list, apply, make });
-  if (find) preview.append(find.tools, find.note);
+  const capacity = createSessionCapacity({ preview, apply, open: existing.length, incoming: entries.length, make });
+  const find = entries.length > 1 ? createPreviewFind({ entries, list, apply, note: capacity.note, make }) : null;
+  if (find) preview.append(find.tools);
+  if (capacity.note) preview.append(capacity.note);
   preview.append(list);
 
   function refresh() {
@@ -130,7 +126,8 @@ export function showSessionPreview({ preview, review, existing, apply, make }) {
       item.textContent = `${t(key)}${separator}${value}`;
       counts.append(item);
     }
-    add("Tabs to add", entries.length, " · ");
+    add(capacity.excess ? "Valid tabs in file" : "Tabs to add", entries.length, " · ");
+    capacity.refresh(add);
     if (review.skipped) {
       add("Skipped tabs", review.skipped, " · ");
       const reasons = review.skipReasons;
@@ -141,5 +138,13 @@ export function showSessionPreview({ preview, review, existing, apply, make }) {
     if (find) find.refresh();
   }
   refresh();
-  return { refresh, input: find?.input, dispose: find?.dispose };
+  function reveal() {
+    if (capacity.excess && (document.activeElement === preview || document.activeElement === find?.input)) {
+      capacity.note.scrollIntoView?.({ block: "nearest" });
+    }
+    find?.revealMatch();
+  }
+  const resize = typeof ResizeObserver === "function" ? new ResizeObserver(reveal) : null;
+  resize?.observe(list);
+  return { refresh, input: find?.input, dispose: () => resize?.disconnect() };
 }
