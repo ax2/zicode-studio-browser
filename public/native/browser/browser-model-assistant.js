@@ -2,6 +2,7 @@ import { t, randomId } from "../studio-browser-sdk.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
+import { createAnswerContext } from "./browser-answer-context.js";
 import { browserTranslationDefault, browserTranslationLanguages, browserTranslationPrompt } from "./browser-translation.js";
 
 const label = (element, value) => { element.dataset.i18nText = value; element.textContent = t(value); };
@@ -105,6 +106,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     catch { saveStatus.textContent = t("Page or destination changed. Read the page again."); }
   });
   const saveStatus = document.createElement("p"); saveStatus.setAttribute("role", "status");
+  const answerContext = createAnswerContext(answer, answerModel);
   const noteSlot = document.createElement("div"); noteSlot.hidden = true;
   let analysis, savedArtifact;
   let snapshot, busy = false, disposed = false, pending, reviewed, generation = 0;
@@ -214,7 +216,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       if (current()) {
         analysis = undefined; savedArtifact = undefined; saveStatus.textContent = "";
         answer.hidden = true; answer.value = "";
-        answerModel.hidden = true; answerModel.textContent = "";
+        answerContext.clear();
         imageReview.showResult();
         showComparisonSources();
         showNoteAction();
@@ -342,10 +344,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       showComparisonSources(analysis.sources);
       showNoteAction(analysis);
       answer.value = value.text; answer.hidden = false; completed = true;
-      const tokens = Number.isSafeInteger(value.usage?.totalTokens)
-        ? ` · ${value.usage.totalTokens} ${t("tokens")}` : "";
-      const languageLabel = targetLanguage ? `${t(browserTranslationLanguages[targetLanguage])} · ` : "";
-      answerModel.hidden = false; answerModel.textContent = languageLabel + name(value.model) + tokens;
+      answerContext.show(analysis, name(value.model), value.usage);
       status.textContent = "";
     } catch (reason) {
       if (!current() || mine !== generation) return;
@@ -380,7 +379,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   toolbar.append(refresh, ask, summarize, cancel); element.append(field, hint, destination, toolbar);
   if (actions.openModelSettings) toolbar.append(button("Configure shared models", actions.openModelSettings));
   if (translation) element.append(translation);
-  element.append(imageReview.element, status, answerModel, imageReview.resultSource, answerSources, answer);
+  element.append(imageReview.element, status, answerContext.element, imageReview.resultSource, answerSources, answer);
   if (artifacts) element.append(save, open, saveStatus);
   if (notes) element.append(noteSlot);
   controls();

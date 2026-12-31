@@ -61,6 +61,8 @@ export default {
   "Cancel model request": "取消模型请求",
   "Browser model answer": "浏览器模型回答",
   "Browser analysis question": "原问题",
+  "Original question": "原问题",
+  "Last completed answer": "最近一次回答",
   "Page title": "网页标题",
   "Save analysis to Notes": "保存分析到笔记",
   "Save analysis to notebook": "将分析保存到笔记本",
