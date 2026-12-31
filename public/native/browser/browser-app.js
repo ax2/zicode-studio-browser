@@ -42,6 +42,7 @@ import { createBrowserOptions } from "./browser-options.js";
 import { createBrowserNewTabShortcuts } from "./browser-new-tab-shortcuts.js";
 import { prepareBrowserComparisonDraft, prepareBrowserDraft, verifyReviewedBrowserSources } from "./browser-chat-draft.js";
 import { showBrowserCapture } from "./browser-capture-preview.js";
+import { createAssistantTrigger } from "./browser-assistant-collapse.js";
 import { createBrowserModelGateway } from "./browser-model-gateway.js";
 import { showBrowserReader } from "./browser-reader.js";
 import { createBrowserAnalysisArtifacts } from "./browser-analysis-artifact.js";
@@ -1364,15 +1365,9 @@ export function setupBrowserApp(options = {}) {
     tabLayoutInput = layout.input;
     startupNotice = createPreferenceNotice({ controls: [startup], report, clearError: clearPreferenceError });
     options.querySelector(".browser-menu-settings").append(startupNotice.element, layout.label, layout.error);
-    read = makeButton("");
-    read.addEventListener("click", () => queuePageRead(active));
-    read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
-    read.title = t("Read page"); read.setAttribute("aria-label", read.title);
-    read.setAttribute("data-i18n-title", "Read page");
-    read.setAttribute("data-i18n-aria-label", "Read page");
-    read.setAttribute("aria-controls", "browser-page-assistant");
-    read.setAttribute("aria-expanded", "false");
-    read.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h7l2 2h7v16h-7l-2-2H4zM13 5v16M7 7h3M7 11h3M16 9h1M16 13h1"/></svg>';
+    read = createAssistantTrigger(() => {
+      if (!assistant.firstElementChild?.expandBrowserCapture?.()) queuePageRead(active);
+    });
     bookmarkButton = makeButton("", () => openBookmarks(true)); bookmarkButton.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-bookmark-toggle";
     bookmarkButton.setAttribute("aria-keyshortcuts", "Control+d");
     bookmarkButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>';
@@ -1986,17 +1981,21 @@ export function setupBrowserApp(options = {}) {
       if (!isCurrent()) throw new Error(t("Page changed. Read it again."));
       return matchesImage(result, image, frame) ? result : null;
     };
-    const onDismiss = () => {
+    const onVisibilityChange = () => {
       captureDismissals++;
       void run(syncSurface);
     };
-    captureElement = showBrowserCapture(capture, onDismiss, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
+    captureElement = showBrowserCapture(capture, onVisibilityChange, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
       capture, isCurrent: () => isPreparing() && ownsQuestion(), getTarget, handoff: onPrepareDraft, onHandoff, attachments, openConversation,
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
     }) : undefined, (isOpen, analysis) => createBrowserNoteWriter({ capture, getTarget, analysis, beginSave: libraryOwner,
       isCurrent: () => isOpen() && isCurrent(), gateway: new NotesGateway(),
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
-    }), comparison, Boolean(openConversation), { host: assistant, trigger: read, modelActions, verifyPage, analysisArtifacts, recognizeImage, previewImage, questionDraft });
+    }), comparison, Boolean(openConversation), {
+      host: assistant, trigger: read, modelActions, verifyPage, analysisArtifacts, recognizeImage, previewImage, questionDraft,
+      onVisibilityChange, canResume: () => !blocked() && ownsQuestion(),
+      onExpired: () => setStatus("Page or conversation changed. Read the page again."),
+    });
     await syncSurface();
   }
   async function navigate(submission, source) {
