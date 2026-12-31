@@ -1,4 +1,5 @@
 import { t, randomId } from "../studio-browser-sdk.js";
+import { analysisLimitLabels, analysisTextLimits } from "./browser-analysis-source.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
@@ -35,7 +36,7 @@ export function browserModelError(reason) {
   return t("Could not load Pi models. Check model settings and retry.");
 }
 
-export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, verifyPage, verifyComparison, translationSource }) {
+export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, page, isCurrent, setBusy, artifacts, notes, canStart = () => true, verifyPage, verifyComparison, translationSource }) {
   const element = document.createElement("section"); element.className = "ui-card browser-model-assistant";
   element.setAttribute("aria-label", t("Browser model"));
   const field = document.createElement("label"), title = document.createElement("span"); label(title, "Browser model");
@@ -271,6 +272,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     const mine = ++generation;
     const requestedQuestion = kind === "analysis" ? question.value.trim() : "";
     const selectionOnly = (kind === "analysis" || kind === "summary") && selectionScope?.checked;
+    const limits = analysisTextLimits(page, { kind, selectionOnly });
     const request = { id: `browser-${randomId()}`, cancelled: false, sent: false };
     const expectedRevision = snapshot.revision;
     const trigger = reviewedComparison ? compareButton : element.contains(document.activeElement) ? document.activeElement : null;
@@ -322,6 +324,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       savedArtifact = undefined; saveStatus.textContent = "";
       analysis = { text: value.text, model: value.model, kind, question: requestedQuestion, generatedAt: new Date().toISOString(),
         ...(selectionOnly && { selectionOnly: true }) };
+      if (page && (kind === "analysis" || kind === "summary")) analysis.textLimits = limits;
       if (targetLanguage) {
         analysis.translation = { language: targetLanguage, scope: translationSource.scope, truncated: translationSource.truncated };
       }
@@ -347,6 +350,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       const languageLabel = targetLanguage ? `${t(browserTranslationLanguages[targetLanguage])} · ` : "";
       answerModel.hidden = false; answerModel.textContent = languageLabel + name(value.model) + tokens;
       status.textContent = "";
+      for (const key of analysisLimitLabels(limits)) {
+        const notice = document.createElement("span");
+        label(notice, key);
+        answerModel.append(document.createElement("br"), notice);
+      }
     } catch (reason) {
       if (!current() || mine !== generation) return;
       if (request.cancelled) status.textContent = t("Model request cancelled.");

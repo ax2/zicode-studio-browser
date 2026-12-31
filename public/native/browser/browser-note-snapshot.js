@@ -4,7 +4,7 @@ import { matchesImageTextSource } from "./browser-capture-status.js";
 import { selectCapturedFrames } from "./browser-capture-frames.js";
 import { selectCapturedLinks } from "./browser-capture-links.js";
 import { selectCapturedTables } from "./browser-capture-tables.js";
-import { browserAnalysisLabel, browserAnalysisPageSource } from "./browser-analysis-source.js";
+import { analysisLimitLabels, browserAnalysisLabel, browserAnalysisPageSource } from "./browser-analysis-source.js";
 import { browserTranslationDetails } from "./browser-translation.js";
 
 // Native text is quoted as text, including Markdown and HTML supplied by a website.
@@ -98,7 +98,7 @@ export function browserNoteContent(capture, selectionOnly = false, { includeLink
     ...(recognized.length ? [`## ${t("Recognized image text")}`, ...recognized.flatMap(imageTextMarkdown)] : []),
   ].filter(Boolean).join("\n\n");
 }
-function browserAnalysisNoteContent(source, analysis, capture) {
+function browserAnalysisNoteContent(source, analysis) {
   const { title, url, image, frame, capturedAt, documentRevision } = source;
   const { question, generatedAt, kind, model } = analysis;
   const line = (name, value) => `${t(name)}: ${quotedPageText(value)}`;
@@ -130,8 +130,7 @@ function browserAnalysisNoteContent(source, analysis, capture) {
     line("Browser model", `${model.provider} / ${model.modelId}`),
     question && line("Browser analysis question", question),
     analysis.selectionOnly && line("Source text", t("Selected text")),
-    analysis.selectionOnly && capture.page.selectionTruncated && t("Selected text was shortened"),
-    source.textTruncated && t("Page content was shortened"),
+    ...analysisLimitLabels(source).map(key => t(key)),
     ...browserTranslationDetails(analysis.translation).map(([label, value]) => line(label, value)),
     ...sources,
     `### ${t("Browser model answer")}`,
@@ -182,7 +181,7 @@ export function createBrowserNoteWriter({ capture, readCurrent, isCurrent, getTa
         // A quick return to the same tab must not resume an earlier save.
         const ownsPage = beginSave?.();
         const analysisSource = analysis && browserAnalysisPageSource(capture, analysis);
-        const content = analysisSource ? browserAnalysisNoteContent(analysisSource, analysis, capture)
+        const content = analysisSource ? browserAnalysisNoteContent(analysisSource, analysis)
           : browserNoteContent(capture, selectionOnly, attachments);
         title = title.trim(); notebookTitle = notebookTitle?.trim();
         if (!title || [...title].length > 200) throw new Error(t("Enter a note title of up to 200 characters."));

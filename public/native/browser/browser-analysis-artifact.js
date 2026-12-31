@@ -1,10 +1,12 @@
 import { t, openSavedArtifact } from "../studio-browser-sdk.js";
-import { analysisWebUrl, browserAnalysisLabel, browserAnalysisPageSource } from "./browser-analysis-source.js";
+import { analysisLimitLabels, analysisWebUrl, browserAnalysisLabel, browserAnalysisPageSource } from "./browser-analysis-source.js";
 import { browserTranslationDetails } from "./browser-translation.js";
 
 // Save the reviewed result, not a fresh page read or another model request.
 export function browserAnalysisArtifact(capture, analysis) {
-  const source = browserAnalysisPageSource(capture, analysis);
+  const reviewed = browserAnalysisPageSource(capture, analysis);
+  // Keep the selection flag in analysis metadata, separate from the page citation.
+  const { selectionTruncated, ...source } = reviewed;
   const { url, title } = source;
   const label = t(browserAnalysisLabel(analysis.kind));
   const details = [label, title || url, url];
@@ -32,11 +34,8 @@ export function browserAnalysisArtifact(capture, analysis) {
     }
   }
   const readableTitle = `${label} · ${source.image?.alt || title || url}`.replace(/\p{Cc}/gu, " ").replace(/\s+/gu, " ").trim();
-  if (analysis.selectionOnly) {
-    details.push(`${t("Source text")}: ${t("Selected text")}`);
-    if (capture.page.selectionTruncated) details.push(t("Selected text was shortened"));
-  }
-  if (source.textTruncated) details.push(t("Page content was shortened"));
+  if (analysis.selectionOnly) details.push(`${t("Source text")}: ${t("Selected text")}`);
+  for (const key of analysisLimitLabels(reviewed)) details.push(t(key));
   if (analysis.translation) {
     details.push(`${t("Document revision")}: ${source.documentRevision}`,
       ...browserTranslationDetails(analysis.translation).map(([label, value]) => `${t(label)}: ${value}`));
@@ -52,7 +51,8 @@ export function browserAnalysisArtifact(capture, analysis) {
       ...(analysis.kind === "comparison" ? { sources: analysis.sources } : {}),
       analysis: { kind: analysis.kind, generatedAt: analysis.generatedAt, question: analysis.question || "",
         ...(analysis.translation && { translation: analysis.translation }),
-        ...(analysis.selectionOnly && { selectionOnly: true, selectionTruncated: Boolean(capture.page.selectionTruncated) }),
+        ...(analysis.selectionOnly && { selectionOnly: true }),
+        ...((analysis.selectionOnly || selectionTruncated) && { selectionTruncated: Boolean(selectionTruncated) }),
         model: { provider: analysis.model.provider, modelId: analysis.model.modelId } } },
   };
 }
