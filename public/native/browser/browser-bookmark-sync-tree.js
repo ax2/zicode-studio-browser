@@ -25,20 +25,20 @@ function folderPath(names) {
 const hasText = value => typeof value === "string" && Boolean(value.trim());
 const hasPath = names => Array.isArray(names) && names.every(hasText);
 
-function canReview(change, folder) {
+function canReview(change, entry, folder) {
   if (!change) return false;
   const { kind, title, previousTitle, titleConflict, url, previousUrl, urlConflict, destination } = change;
   if ((titleConflict != null && typeof titleConflict !== "boolean") ||
       (urlConflict != null && typeof urlConflict !== "boolean")) return false;
   const hasTitle = title != null || previousTitle != null || titleConflict === true;
   const hasUrl = url != null || previousUrl != null || urlConflict === true;
-  // Restorations have no field controls. Folder reviews only expose the name.
-  if (folder) return kind === "folderTitle" && destination == null && !hasUrl &&
-    hasText(title) && hasText(previousTitle);
+  // The host copies changed values from this entry but resolves paths in the receiving library.
+  const titleMatches = title === entry.title && hasText(previousTitle);
+  if (folder) return kind === "folderTitle" && destination == null && !hasUrl && titleMatches;
   if (kind === "restore") return !hasTitle && !hasUrl && destination == null;
   if (kind !== "update") return false;
-  if (hasTitle && !(hasText(title) && hasText(previousTitle))) return false;
-  if (hasUrl && !(hasText(url) && hasText(previousUrl))) return false;
+  if (hasTitle && !titleMatches) return false;
+  if (hasUrl && (url !== entry.url || !hasText(previousUrl))) return false;
   if (destination != null && !(hasPath(destination.previous) && hasPath(destination.incoming))) return false;
   return hasTitle || hasUrl || destination != null;
 }
@@ -64,6 +64,7 @@ export function createBookmarkSyncTree(
   function add(entry, folder) {
     if (!hasText(entry?.id) || parents.has(entry.id) || !hasText(entry.title) || (!folder && !hasText(entry.url))) invalid();
     if (entry.position != null && (!Number.isInteger(entry.position) || entry.position < 0 || entry.position > 0xffffffff)) invalid();
+    if (changes.has(entry.id) && !canReview(changes.get(entry.id), entry, folder)) invalid();
     if (folder) folderIds.add(entry.id);
     const parent = folder ? entry.parentId : entry.folderId;
     parents.set(entry.id, parent);
@@ -73,12 +74,10 @@ export function createBookmarkSyncTree(
   for (const folder of folders) add(folder, true);
   for (const bookmark of bookmarks) add(bookmark, false);
   for (const item of selectionExclusions) {
-    if (!parents.has(item?.id) || !hasText(item.reason)) invalid();
+    if (!parents.has(item?.id) || !hasText(item.reason) || changes.has(item.id)) invalid();
     exclusions.set(item.id, item.reason);
   }
-  for (const [id, change] of changes) {
-    if (!parents.has(id) || !canReview(change, folderIds.has(id))) invalid();
-  }
+  for (const id of changes.keys()) if (!parents.has(id)) invalid();
   let folderIndex = createBookmarkFolderIndex(folders);
   // Reformat paths and accessible names in place so choices and focus survive a locale change.
   const updates = [];
