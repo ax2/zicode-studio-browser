@@ -43,17 +43,39 @@ function canReview(change, folder) {
   return hasTitle || hasUrl || destination != null;
 }
 
+// Keep these labels local. A send preview can omit siblings and renumber positions.
+function duplicateBookmarkPositions(bookmarks) {
+  const titles = new Map();
+  for (const entry of bookmarks) {
+    const title = entry.title.trim().replace(/\s+/gu, " ").normalize();
+    if (!titles.has(title)) titles.set(title, new Map());
+    const folders = titles.get(title);
+    if (!folders.has(entry.folderId)) folders.set(entry.folderId, []);
+    folders.get(entry.folderId).push(entry);
+  }
+  const positions = new Map();
+  for (const folders of titles.values()) {
+    for (const group of folders.values()) {
+      if (folders.size === 1 && group.length === 1) continue;
+      group.sort(orderBookmarkRows).forEach((entry, index) => {
+        positions.set(entry.id, group.length === 1 ? "" : ` · ${index + 1}/${group.length}`);
+      });
+    }
+  }
+  return positions;
+}
+
 // Confirm only a complete preview. The host still resolves and validates the destination.
 export function createBookmarkSyncTree(
   tree,
-  { selectable = false, restoring = false, selectionExclusions = [], linkChanges = {}, onSelection = () => {} } = {},
+  { selectable = false, restoring = false, selectionExclusions = [], linkChanges = {}, onSelection = () => {}, catalogLabels } = {},
 ) {
   function invalid() {
     throw new Error(restoring ? "This bookmark version is unavailable. Review another version." : "Browser sync preview is unavailable");
   }
   if (!Array.isArray(tree?.folders) || !Array.isArray(tree.bookmarks) || !Array.isArray(selectionExclusions)) invalid();
   if (linkChanges != null && (typeof linkChanges !== "object" || Array.isArray(linkChanges))) invalid();
-  const { folders, bookmarks } = tree;
+  const { bookmarks } = tree;
   const group = element("fieldset");
   group.className = "browser-bookmark-sync-tree";
   group.append(element("legend", selectable ? "Select bookmarks and folders" : "Bookmarks in this transfer"));
@@ -70,8 +92,10 @@ export function createBookmarkSyncTree(
     if (!entries.has(parent)) entries.set(parent, []);
     entries.get(parent).push(entry);
   }
-  for (const folder of folders) add(folder, true);
+  for (const folder of tree.folders) add(folder, true);
   for (const bookmark of bookmarks) add(bookmark, false);
+  const labels = catalogLabels ?? { folders: tree.folders, positions: duplicateBookmarkPositions(bookmarks) };
+  const { folders } = labels;
   for (const item of selectionExclusions) {
     if (!parents.has(item?.id) || !hasText(item.reason)) invalid();
     exclusions.set(item.id, item.reason);
@@ -154,6 +178,14 @@ export function createBookmarkSyncTree(
       else original.textContent = entry.title;
       title.append(original);
       label.append(title);
+      const position = labels.positions.get(entry.id);
+      const context = position === undefined ? null : element("small");
+      if (context) {
+        context.setAttribute("translate", "no");
+        context.dir = "auto";
+        localize(() => { context.textContent = folderIndex.describe(entry.folderId) + position; });
+        label.append(context);
+      }
       if (entry.url && !change?.url) {
         const url = element("code");
         url.textContent = entry.url;
@@ -177,7 +209,10 @@ export function createBookmarkSyncTree(
             const choice = element("select");
             choice.className = "ui-select";
             choice.disabled = true;
-            localize(() => choice.setAttribute("aria-label", displayTitle() + " · " + t(field)));
+            localize(() => {
+              const parts = [displayTitle(), context?.textContent, t(field)];
+              choice.setAttribute("aria-label", parts.filter(Boolean).join(" · "));
+            });
             for (const [value, labelKey] of [
               ["", "Choose a value"], ["local", "Keep local value"],
               ["incoming", restoring ? "Use the saved version" : "Use incoming value"],
@@ -222,7 +257,7 @@ export function createBookmarkSyncTree(
     }
     return list;
   }
-  if (folders.length || bookmarks.length) {
+  if (tree.folders.length || bookmarks.length) {
     if (selectable) group.append(element("p", "Parent folders are included with selected entries."));
     group.append(children(null));
     if (decisions.size) group.append(reminder);
@@ -273,5 +308,5 @@ export function createBookmarkSyncTree(
       return [entry.id, parents.get(entry.id), folder, entry.title, url];
     });
   }
-  return { element: group, selection, approval, countWithParents, transferRows, refreshLanguage };
+  return { element: group, labels, selection, approval, countWithParents, transferRows, refreshLanguage };
 }
