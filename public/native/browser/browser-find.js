@@ -1,27 +1,13 @@
 import { t } from "../studio-browser-sdk.js";
-import { labelControl } from "./browser-control-labels.js";
+import { createFindControls } from "./browser-find-controls.js";
 
 // Serial native operations and an epoch prevent late results from a previous
 // query, navigation or tab from changing the visible search state.
 export function createBrowserFind({ control, getTab, available, address, isPdf = () => false, restoreFocus = async () => {}, report = () => {} }) {
   let tab = null, epoch = 0, timer, poll, tail = Promise.resolve();
-  let matches = null, findError = null, composing = false, returnToAddress = false;
-  const element = document.createElement("form"); element.className = "browser-find"; element.hidden = true; element.setAttribute("role", "search");
-  labelControl(element, "Find in page", "aria-label");
-  const input = document.createElement("input"); input.className = "ui-input ui-input--sm"; input.type = "search"; input.maxLength = 256;
-  labelControl(input, "Find in page", "placeholder", "aria-label");
-  const counter = document.createElement("span"); counter.className = "browser-find-count"; counter.setAttribute("role", "status"); counter.setAttribute("aria-live", "polite");
-  const make = (text, name, action) => {
-    const button = document.createElement("button"); button.type = "button";
-    button.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost"; button.textContent = text;
-    labelControl(button, name, "title", "aria-label");
-    button.addEventListener("click", action);
-    return button;
-  };
-  const matchCase = make("Aa", "Match case", () => { matchCase.setAttribute("aria-pressed", String(matchCase.getAttribute("aria-pressed") !== "true")); search(); }); matchCase.setAttribute("aria-pressed", "false");
-  const previous = make("↑", "Previous match", () => step(true)); const next = make("↓", "Next match", () => step(false));
-  const exit = make("×", "Close page search", () => { void dismiss(); });
-  element.append(input, counter, matchCase, previous, next, exit);
+  let matches = null, findError = null, returnToAddress = false;
+  const { element, input, counter, matchCase, previous, next, isShortcut, resetComposition } =
+    createFindControls({ search, step, dismiss });
   const valid = (id, version) => tab === id && epoch === version && getTab()?.id === id && !element.hidden;
   const enqueue = work => { const result = tail.then(work); tail = result.catch(() => {}); return result; };
   function refreshMatchControls() {
@@ -103,7 +89,7 @@ export function createBrowserFind({ control, getTab, available, address, isPdf =
     });
   }
   async function close({ stopNative = true } = {}) {
-    const id = tab; tab = null; matches = findError = null; composing = false; returnToAddress = false; epoch++; clearTimeout(timer); timer = null; clearTimeout(poll); element.hidden = true;
+    const id = tab; tab = null; matches = findError = null; resetComposition(); returnToAddress = false; epoch++; clearTimeout(timer); timer = null; clearTimeout(poll); element.hidden = true;
     if (id && stopNative) await enqueue(() => control({ kind: "findStop", tab: id })).catch(report);
   }
   async function dismiss() {
@@ -135,14 +121,7 @@ export function createBrowserFind({ control, getTab, available, address, isPdf =
     input.focus();
     input.select();
   }
-  const isComposing = event => event.isComposing || event.keyCode === 229 || (composing && event.target === input);
-  input.addEventListener("compositionstart", () => { composing = true; });
-  input.addEventListener("compositionend", () => { composing = false; search(); });
-  input.addEventListener("blur", () => { composing = false; });
-  input.addEventListener("input", event => { if (!isComposing(event)) search(); });
-  element.addEventListener("submit", event => { event.preventDefault(); if (!composing) step(false); });
-  element.addEventListener("keydown", event => { if (isComposing(event)) return; if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); void dismiss(); } else if (event.key === "Enter" && event.target === input) { event.preventDefault(); step(event.shiftKey); } });
-  const keydown = event => { if (!available() || isComposing(event) || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return; event.preventDefault(); event.stopPropagation(); open(); };
+  const keydown = event => { if (!available() || !isShortcut(event)) return; event.preventDefault(); event.stopPropagation(); open(); };
   document.addEventListener("keydown", keydown, true);
   return { element, open, close, refreshMatchControls,
     destroy() { document.removeEventListener("keydown", keydown, true); return close(); } };

@@ -39,8 +39,8 @@ function read(title = "Bookmarks", open = vi.fn(), position = {}) {
   const region = dialog.querySelector('[role="region"]');
   const article = dialog.querySelector("article");
   const [link, external] = article.querySelectorAll("button");
-  const [back, smaller, larger, close] = dialog.querySelectorAll("header button");
-  return { page, dialog, region, article, link, external, back, smaller, larger, close, open };
+  const [back, smaller, larger, find, close] = dialog.querySelectorAll("header button");
+  return { page, dialog, region, article, link, external, back, smaller, larger, find, close, open };
 }
 
 it("retains literal article text including adjacent link fragments and both languages", () => {
@@ -62,7 +62,7 @@ it("retains literal article text including adjacent link fragments and both lang
 });
 
 it("relabels the reader and its controls without losing the size, focus or chapter history", () => {
-  const { dialog, region, article, link, back, smaller, larger, close, open } = read();
+  const { dialog, region, article, link, back, smaller, larger, find, close, open } = read();
   larger.click();
   region.scrollTop = 123;
   link.click();
@@ -74,7 +74,7 @@ it("relabels the reader and its controls without losing the size, focus or chapt
     expect(region.getAttribute("aria-label")).toBe(t("Page content"));
     for (const [control, key] of [
       [back, "Back to reading position"], [smaller, "Smaller reading text"],
-      [larger, "Larger reading text"], [close, "Close"],
+      [larger, "Larger reading text"], [find, "Find in article"], [close, "Close"],
     ]) {
       expect(control.getAttribute("aria-label")).toBe(t(key));
       expect(control.title).toBe(t(key));
