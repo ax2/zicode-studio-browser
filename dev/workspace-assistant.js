@@ -4,6 +4,8 @@ export function keepAssistantFocusVisible(panel) {
   function reveal() {
     const control = panel.ownerDocument.activeElement;
     if (control === panel || !panel.contains(control) || !panel.clientHeight) return;
+    // Moving a clipped label under a held pointer can send pointerup to a different target.
+    if (panel.matches(":active")) return;
     const field = control.getBoundingClientRect();
     if (!field.height || field.height > panel.clientHeight) return;
     const label = control.closest("label")?.getBoundingClientRect();

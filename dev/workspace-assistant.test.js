@@ -80,6 +80,39 @@ it("does not scroll for outside focus, hidden controls or an oversized editor", 
   expect(panel.scrollTop).toBe(0);
 });
 
+it("keeps a pressed checkbox in place when its label extends below the panel", () => {
+  const { panel, input, put, resize } = layout();
+  const label = document.createElement("label");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  panel.append(label);
+  label.append(checkbox);
+  label.getBoundingClientRect = () => ({ top: 296, bottom: 336, height: 40 });
+  checkbox.getBoundingClientRect = () => ({ top: 299, bottom: 312, height: 13 });
+  let pressed = true;
+  // A real pointer holds the panel's :active state between pointerdown and pointerup.
+  const matches = panel.matches.bind(panel);
+  vi.spyOn(panel, "matches").mockImplementation(selector => selector === ":active" ? pressed : matches(selector));
+  panel.scrollTop = 47;
+  checkbox.focus();
+  expect(panel.scrollTop).toBe(47);
+  resize();
+  expect(panel.scrollTop).toBe(47);
+  pressed = false;
+  checkbox.click();
+  expect(checkbox.checked).toBe(true);
+  expect(panel.scrollTop).toBe(47);
+
+  // Keyboard entry can still reveal the whole label, and later resizes follow focus.
+  put(218);
+  input.focus();
+  checkbox.focus();
+  expect(panel.scrollTop).toBe(105);
+  panel.scrollTop = 47;
+  resize();
+  expect(panel.scrollTop).toBe(105);
+});
+
 it("disconnects the workspace observer and focus handler together", () => {
   const { panel, input, put, stop, disconnect } = layout();
   stop();
