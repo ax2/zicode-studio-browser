@@ -1,6 +1,7 @@
 import { t, randomId } from "../studio-browser-sdk.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
+import { comparisonAnswerRow, comparisonAnswerSnapshot, watchComparisonAnswer } from "./browser-comparison-answer.js";
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
 import { browserTranslationDefault, browserTranslationLanguages, browserTranslationPrompt } from "./browser-translation.js";
 
@@ -82,11 +83,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   const compare = compareButton && {
     button: compareButton,
     notice: compareNotice,
-    setSources(sources) {
+    setSources(sources, getTabs) {
       if (comparison?.sources === sources || (!comparison && !sources)) return;
       const prompt = sources && browserComparisonPrompt(sources);
       const exceedsLimit = Boolean(prompt && !promptFits(prompt));
-      comparison = sources ? { sources, prompt, exceedsLimit } : undefined;
+      comparison = sources ? { sources, prompt, exceedsLimit, getTabs } : undefined;
       compareNotice.hidden = !exceedsLimit;
       controls();
     },
@@ -97,6 +98,8 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   const answerModel = document.createElement("p"); answerModel.hidden = true; answerModel.setAttribute("role", "status");
   const answerSources = document.createElement("ol");
   answerSources.hidden = true;
+  answerSources.className = "browser-comparison-answer";
+  answerSources.setAttribute("role", "list");
   answerSources.setAttribute("aria-label", t("Comparison sources"));
   answerSources.setAttribute("data-i18n-aria-label", "Comparison sources");
   const save = button("Save analysis to Artifacts", () => void saveAnalysis());
@@ -131,23 +134,12 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     open.classList.toggle("hidden", open.hidden);
     noteSlot.inert = blocked;
   }
+  let stopWatchingSources;
   function showComparisonSources(sources) {
+    stopWatchingSources?.();
     answerSources.hidden = !sources;
-    answerSources.replaceChildren(...(sources ?? []).map(({ title, url, selectionOnly, selectionTruncated, textTruncated }) => {
-      const item = document.createElement("li");
-      const text = document.createElement("p");
-      const address = title && title !== url ? `${title} · ${url}` : url;
-      const details = [address];
-      if (selectionOnly) {
-        details.push(t("Selected text"));
-      } else if (textTruncated) {
-        details.push(t("Page content was shortened"));
-      }
-      if (selectionTruncated) details.push(t("Selected text was shortened"));
-      text.textContent = details.join(" · ");
-      item.append(text);
-      return item;
-    }));
+    answerSources.replaceChildren(...(sources ?? []).map(comparisonAnswerRow));
+    stopWatchingSources = sources && watchComparisonAnswer(answerSources);
   }
   function showNoteAction(result) {
     noteSlot.replaceChildren();
@@ -310,6 +302,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         }
         status.textContent = t("Sending reviewed page content to the selected model…");
       }
+      const answerEvidence = reviewedComparison && comparisonAnswerSnapshot(reviewedComparison);
       request.sent = true;
       const value = await actions.ask({
         requestId: request.id, confirmed: true, expectedRevision, expectedModelFingerprint: model.fingerprint,
@@ -339,7 +332,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
           ...((selectionOnly || selectionTruncated) && { selectionTruncated }),
         }));
       }
-      showComparisonSources(analysis.sources);
+      showComparisonSources(answerEvidence);
       showNoteAction(analysis);
       answer.value = value.text; answer.hidden = false; completed = true;
       const tokens = Number.isSafeInteger(value.usage?.totalTokens)
@@ -390,6 +383,8 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     question?.removeEventListener("input", controls);
     selectionScope?.removeEventListener("change", updateSendLabels);
     clearImage();
+    comparison = undefined;
+    showComparisonSources();
     cancelRequest();
   } };
 }
