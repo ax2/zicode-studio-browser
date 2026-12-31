@@ -1,11 +1,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { fireEvent, getByRole, waitFor } from "@testing-library/dom";
 import { showBrowserTabSearch } from "./browser-tab-search.js";
-import { t, translateDocument } from "../../i18n.js";
+import { getLocale, setLocale, t, translateDocument } from "../../i18n.js";
+
+const originalLocale = getLocale();
 
 const descriptors = ["showModal", "close"].map(name => [name, Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name)]);
 afterEach(() => {
   document.body.replaceChildren();
+  setLocale(originalLocale);
   for (const [name, descriptor] of descriptors) {
     if (descriptor) Object.defineProperty(HTMLDialogElement.prototype, name, descriptor);
     else delete HTMLDialogElement.prototype[name];
@@ -105,6 +108,56 @@ it.each([
   expect(onSelect).toHaveBeenCalledExactlyOnceWith(expected);
   expect(tabs[0].localDocument).toBe(doc);
   expect(tabs[1].url).toBe("https://studio-local-pdf.invalid/internal-fixture");
+});
+
+it.each(["zh-CN", "en"])("refreshes local type labels and fallback names in place from %s", async initial => {
+  mockDialog();
+  setLocale(initial);
+  const onSelect = vi.fn(), onClose = vi.fn();
+  const doc = document.createElement("pre");
+  doc.textContent = "sample preview";
+  const url = "https://studio-local-pdf.invalid/test";
+  const tabs = [
+    { id: "a", title: "Close", localDocument: doc, url: "about:blank" },
+    { id: "b", title: "Untitled", localPdf: true, url },
+    { id: "c", title: url, localPdf: true, url },
+  ];
+  const dialog = showBrowserTabSearch({
+    getTabs: () => tabs, getActive: () => "b", getIcon: () => undefined, onSelect, onClose,
+  });
+  const input = getByRole(dialog, "searchbox");
+  const rows = () => [...dialog.querySelectorAll(".browser-tab-search-result")];
+  const [text, pdf, unnamed] = rows();
+  pdf.focus();
+  for (const locale of [initial === "en" ? "zh-CN" : "en", initial]) {
+    setLocale(locale);
+    expect(document.activeElement).toBe(pdf);
+    for (const [button, name, type] of [
+      [text, "Close", t("Local document")], [pdf, "Untitled", t("Local PDF")],
+      [unnamed, t("Untitled"), t("Local PDF")],
+    ]) {
+      expect(button.title).toBe(`${name}\n${type}`);
+      expect(button.querySelector(".browser-tab-search-title").textContent).toBe(name);
+      expect(button.querySelector(".browser-tab-search-url").textContent).toBe(type);
+    }
+    expect(dialog.textContent).not.toMatch(/sample preview|about:blank|studio-local-pdf/);
+    expect(onSelect).not.toHaveBeenCalled();
+  }
+  fireEvent.input(input, { target: { value: t("Local PDF") } });
+  expect(rows()).toHaveLength(2);
+  const [chosen] = rows();
+  chosen.focus();
+  const filter = input.value;
+  setLocale(initial === "en" ? "zh-CN" : "en");
+  expect(input.value).toBe(filter);
+  expect(document.activeElement).toBe(chosen);
+  expect(chosen.title).toBe(`Untitled\n${t("Local PDF")}`);
+  chosen.click();
+  await waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith("b"));
+  const lastTitle = chosen.title;
+  setLocale(initial);
+  expect(chosen.title).toBe(lastTitle);
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("b");
 });
 
 it("filters across title and address and switches by the exact tab identity", async () => {
