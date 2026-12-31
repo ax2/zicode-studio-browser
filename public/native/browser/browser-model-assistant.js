@@ -15,7 +15,8 @@ const selectionKey = selection => selection ? JSON.stringify([selection.provider
 const modelErrorCode = reason => reason?.code === "browser_model_context_changed" ? reason.code :
   reason instanceof Error ? reason.message : String(reason ?? "");
 const maxBrowserModelPromptBytes = 256 * 1024; // Pi's browser_model_request limit.
-const promptFits = prompt => new TextEncoder().encode(prompt).byteLength <= maxBrowserModelPromptBytes;
+// SDK 1.1.1 compares the complete prompt's UTF-16 length in askDesktop and localCompletion.
+const standaloneLimit = model => model.provider === "app-local" ? 65_536 : 4_000;
 const staleModelErrors = new Set(["browser_model_context_changed", "module_model_config_changed", "module_model_selection_unavailable"]);
 
 export function browserModelError(reason) {
@@ -72,6 +73,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     field.append(title, language);
     translation.className = "ui-toolbar browser-capture-prepare browser-translation-actions";
     translation.append(field, translate);
+  }
+  function promptFits(prompt) {
+    if (!actions.shared) return new TextEncoder().encode(prompt).byteLength <= maxBrowserModelPromptBytes;
+    const model = snapshot?.effectiveBrowserModel;
+    return !model || prompt.length <= standaloneLimit(model);
   }
   const compareNotice = document.createElement("p");
   compareNotice.setAttribute("role", "status");
@@ -166,6 +172,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   }
   function render(value) {
     snapshot = value;
+    // The same reviewed tabs may fit a different model after a refresh or a new choice.
+    if (actions.shared && comparison) {
+      comparison.exceedsLimit = !promptFits(comparison.prompt);
+      compareNotice.hidden = !comparison.exceedsLimit;
+    }
     const inherit = document.createElement("option"); inherit.value = "";
     const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
     inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
@@ -185,6 +196,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     controls();
   }
   function invalidateModelConfiguration() {
+    if (actions.shared) compareNotice.hidden = true;
     snapshot = undefined;
     destination.textContent = "";
     if (compareButton) compareButton.title = "";
@@ -287,7 +299,13 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       const textPrompt = visual ? undefined : reviewedComparison?.prompt ??
         (targetLanguage ? browserTranslationPrompt(translationSource, targetLanguage) : prompt(kind === "summary"));
       if (textPrompt && !promptFits(textPrompt)) {
-        status.textContent = t("This request exceeds the model input limit. Use less text or fewer attachments.");
+        if (actions.shared) {
+          const hint = document.createElement("span");
+          label(hint, "This request exceeds the model input limit. Shorten your question, select less text or remove attachments.");
+          status.replaceChildren(hint, ` (${textPrompt.length} / ${standaloneLimit(model)})`);
+        } else {
+          status.textContent = browserModelError("module_model_prompt_invalid");
+        }
         return;
       }
       if (visual) {

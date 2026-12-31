@@ -374,6 +374,8 @@ export default {
   "Checking the reviewed page…": "正在核对已审核的网页…",
   "Page content was collected locally.": "网页内容已在本机读取。",
   "Page questions and summaries include the selected attachments.": "发送网页问题或摘要请求时会一并发送已勾选的附加内容。",
+  "This request exceeds the model input limit. Shorten your question, select less text or remove attachments.":
+    "本次请求超过模型输入上限。请缩短问题、减少选中文字或移除附件。",
   "The reviewed tabs exceed the model input limit. Compare fewer tabs or prepare a draft.": "已审核的标签内容超过模型输入上限。请减少参与对比的标签，或先准备草稿。",
   "Choose one or two loaded tabs. Review the sources before preparing a draft.":
     "选择一个或两个已加载的标签，先检查来源，再准备草稿。",
