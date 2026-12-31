@@ -152,6 +152,30 @@ it("compares two local samples in the real sidebar, then clears the read-only dr
   expect(report).not.toHaveBeenCalled();
 });
 
+it("keeps a question example editable until the selected passage is explicitly previewed", async () => {
+  const page = await start(false);
+  page.getByRole("button", { name: "Select first sentence" }).click();
+  page.getByRole("button", { name: "Read page" }).click();
+  const scope = await page.findByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  scope.click();
+  const input = page.getByRole("textbox", { name: "Question about this page" });
+  page.getByRole("button", { name: "Extract facts" }).click();
+  expect(document.activeElement).toBe(input);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(input.value).toContain("units");
+  const edited = `${input.value} Include the guide count.`;
+  fireEvent.input(input, { target: { value: edited } });
+  page.getByRole("button", { name: "Prepare chat draft" }).click();
+  const draft = await within(document.body).findByRole("textbox", { name: "Draft content" });
+  expect(draft.value).toContain(edited);
+  const source = JSON.parse(draft.value.slice(draft.value.indexOf("{")));
+  expect(source).toMatchObject({ selectionOnly: true, url: docs, selection: expect.stringContaining("12 guides") });
+  expect(source).not.toHaveProperty("text");
+  expect(draft.value).not.toContain("All examples run offline.");
+  expect(network).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+});
+
 it("reviews selected excerpts from two samples without including either page body", async () => {
   const page = await start(false);
   const body = within(document.body);

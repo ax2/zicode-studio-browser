@@ -1,0 +1,7 @@
+.browser-assistant .browser-question-examples[hidden] { display: none; }
+.browser-assistant .browser-question-examples { font-size: var(--font-size-sm); }
+.browser-question-examples .ui-button { padding-inline: var(--space-2); }
+.browser-assistant .browser-capture-question:has(+ .browser-question-examples:not([hidden])) {
+  margin-block-end: var(--space-1);
+}
+.browser-capture-question textarea { display: block; }
