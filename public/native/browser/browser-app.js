@@ -2,7 +2,7 @@ import { copyText, ArtifactGateway, NotesGateway, t, browserHost } from "../stud
 import { showSessionTransfer } from "./browser-session-transfer.js";
 import { createBrowserDocumentContent } from "./browser-document-content.js";
 import { bindBrowserDocumentDrop, openDroppedBrowserDocuments } from "./browser-document-drop.js";
-import { createBrowserTabActivation } from "./browser-tab-activation.js";
+import { createBrowserTabActivation, isBrowserSessionTab } from "./browser-tab-activation.js";
 import { createBrowserStartup } from "./browser-startup.js";
 import { createBrowserUserAgentSettings } from "./browser-user-agent-settings.js";
 import { createBrowserProxySettings } from "./browser-proxy-settings.js";
@@ -284,7 +284,7 @@ export function setupBrowserApp(options = {}) {
     }
   }
   function persist(nextTabs, nextActive) {
-    const snapshot = nextTabs.filter(tab => !tab.popupOpener && !tab.localPdf && !tab.localDocument).map(({ id, url, title, zoom = 1, muted = false, pinned, group }) => ({
+    const snapshot = nextTabs.filter(isBrowserSessionTab).map(({ id, url, title, zoom = 1, muted = false, pinned, group }) => ({
       id, url, title, zoom, muted, ...(pinned ? { pinned: true } : {}), ...(group ? { group } : {}),
     }));
     const selectedTab = nextTabs.find(tab => tab.id === nextActive);
@@ -595,8 +595,8 @@ export function setupBrowserApp(options = {}) {
   async function close(id) {
     const index = tabs.findIndex(tab => tab.id === id);
     if (index < 0) return;
-    const { popupOpener, localPdfOpener, localPdf, localDocument, localDocumentOpener } = tabs[index];
-    const transient = popupOpener || localPdf || localDocument;
+    const { popupOpener, localPdfOpener, localDocumentOpener } = tabs[index];
+    const transient = !isBrowserSessionTab(tabs[index]);
     // Flush current URL/title before the Host records a durable tab's removal.
     if (!transient) await save();
     const wasActive = active === id;
@@ -632,8 +632,8 @@ export function setupBrowserApp(options = {}) {
     const number = browserTabNumber(action);
     const numberedTab = number === 9 ? tabs.at(-1) : tabs[number - 1];
     if (number && (!numberedTab || numberedTab.id === source)) return;
-    // A tab command commits to another page; do not keep the prior address draft.
-    if (document.activeElement === address) address.blur();
+    if (action === "reopenTab" && !closedTabs.length) return;
+    const editing = document.activeElement === address;
     if (action === "closeTab" && source) await close(source);
     else if (action === "reopenTab") await reopen();
     else if (numberedTab) await select(numberedTab.id);
@@ -641,6 +641,8 @@ export function setupBrowserApp(options = {}) {
       const index = tabs.findIndex(tab => tab.id === source), offset = action === "nextTab" ? 1 : -1;
       await select(tabs[(index + offset + tabs.length) % tabs.length].id);
     }
+    // A rejected reopen must leave the address draft and selection in place.
+    if (editing && active !== source && document.activeElement === address) address.blur();
     if (!blocked() && selected() && pageAvailable(active)) await control({ kind: "focusPage", tab: active });
     else if (!selected()) address.focus();
   }

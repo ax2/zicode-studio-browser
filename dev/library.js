@@ -1,3 +1,4 @@
+import { maxSessionTabs } from "../public/native/browser/browser-session-limits.js";
 import { createVisitHistory } from "./history.js";
 
 export async function native(request) {
@@ -33,6 +34,7 @@ export function memory() {
     }
     if (kind === "save") {
       if (args.expectedRevision !== session.revision) throw Error("stale_session");
+      if (args.tabs.length > maxSessionTabs) throw Error("invalid_tab");
       const live = new Set(args.tabs.map(tab => tab.id));
       if (live.size !== args.tabs.length) throw Error("invalid_tab");
       if (session.revision > 0 && session.activeTab === args.activeTab && sameTabData(session.tabs, args.tabs)) {

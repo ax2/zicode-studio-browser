@@ -1,7 +1,8 @@
 import { sessionAddress } from "../public/native/browser/browser-session-address.js";
+import { maxSessionTabs } from "../public/native/browser/browser-session-limits.js";
 
+export { maxSessionTabs };
 export const maxSessionBytes = 1024 * 1024;
-export const maxSessionTabs = 256;
 export const staleSession = "The browser window changed. Reload this window before exchanging tabs.";
 
 function checkGroup(id, name) {
