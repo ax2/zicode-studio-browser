@@ -1,3 +1,4 @@
+import { createSyncDeviceReview } from "./browser-sync-device-review.js";
 import { randomId, t } from "../studio-browser-sdk.js";
 import { createSyncSettingsReview, syncSettingLabels } from "./browser-sync-settings.js";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
@@ -156,18 +157,6 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
-  function checkDevice(fingerprint, operation) {
-    const text = node("label", operation === "revoke"
-      ? "I reviewed the displayed fingerprint and want to revoke this pairing on this device."
-      : "I verified this complete fingerprint with the other device.");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    text.prepend(input);
-    const code = node("code");
-    code.textContent = fingerprint;
-    return { input, text, code };
-  }
-
   function requireFreshBookmarkSelection(chooser, cause) {
     clearPreview();
     nextFocus = chooser;
@@ -255,14 +244,12 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     visibleTree = bookmarkTree;
     const pending = { kind, reviewId };
     review = pending;
-    const peer = checkDevice(peerFingerprint, details.kind);
+    const peer = createSyncDeviceReview({ peerProfileId, peerFingerprint, kind: details.kind }, node, button);
     const bookmarkSelection = receivingBookmarks ? bookmarkTree : undefined;
     const keepVersion = document.createElement("input");
     keepVersion.type = "checkbox";
-    const information = node("p");
-    const profile = node("code");
-    profile.textContent = peerProfileId;
-    information.append(node("span", "Other device's browser profile"), " ", profile);
+    const information = node("span");
+    information.append(node("span", "Other device's browser profile"), " ");
     const selected = node("p");
     pending.refreshProfile = () => {
       selected.textContent = t("Selected profile") + " · " + target.selectedOptions[0].textContent;
@@ -300,7 +287,10 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         }
       });
     }, true);
-    const cancel = button("Cancel", () => void run(discard));
+    const cancel = button("Cancel", () => void run(() => {
+      nextFocus = retryButton;
+      return discard();
+    }));
     const updateApproval = () => {
       approve.disabled = !peer.input.checked || Boolean(bookmarkSelection && !bookmarkSelection.approval()?.bookmarkIds.length);
     };
@@ -342,8 +332,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const actions = node("div");
     actions.className = "ui-toolbar";
     actions.append(cancel, approve);
-    preview.append(peer.text, actions);
-    nextFocus = peer.input;
+    nextFocus = peer.appendConfirmation(preview, actions, bookmarkTree);
   }
 
   async function showBookmarkCatalog(chooser) {
