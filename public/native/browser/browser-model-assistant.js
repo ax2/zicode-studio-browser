@@ -17,7 +17,7 @@ function button(value, listener) {
   element.className = "ui-button ui-button--secondary ui-button--sm"; label(element, value);
   element.addEventListener("click", listener); return element;
 }
-const name = model => `${model.provider} / ${model.name || model.modelId}`;
+const name = model => model.provider === "app-local" ? `${model.name} / ${model.modelId}` : model.alias ? `${model.alias} · ${model.provider} / ${model.modelId}` : `${model.provider} / ${model.name || model.modelId}`;
 const selectionKey = selection => selection ? JSON.stringify([selection.provider, selection.modelId]) : "";
 const modelErrorCode = reason => reason?.code === "browser_model_context_changed" ? reason.code :
   reason instanceof Error ? reason.message : String(reason ?? "");
@@ -208,6 +208,9 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       const option = document.createElement("option"); option.value = selectionKey(model); option.textContent = name(model); select.append(option);
     }
     const selected = selectionKey(value.browser);
+    if (value.effectiveBrowserModel?.provider === "app-local" && selected) {
+      const active = document.createElement("option"); active.value = selected; active.textContent = name(value.effectiveBrowserModel); select.append(active);
+    }
     if (selected && ![...select.options].some(option => option.value === selected)) {
       unavailable = document.createElement("option"); unavailable.value = selected; select.append(unavailable);
     }
