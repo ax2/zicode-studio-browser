@@ -31,22 +31,88 @@ afterEach(() => {
   else delete HTMLDialogElement.prototype.showModal;
 });
 
-function read(position, { destination = reference, label = "map", first = "ferry", pageUrl = url } = {}) {
+function read(position, {
+  destination = reference, label = "map", first = "ferry", pageUrl = url,
+  firstHref = `${url}#ferry`, fragment = "ferry",
+} = {}) {
+  const closed = vi.fn();
   const open = vi.fn();
   const block = (text, href) => ({
     kind: "paragraph", text, links: [{ start: 0, end: text.length, url: href }],
   });
   showBrowserReader({ url: pageUrl, blocks: [
-    block(first, `${url}#ferry`), { kind: "h2", text: "Ferry", fragment: "ferry" },
+    block(first, firstHref), { kind: "h2", text: "Ferry", fragment },
     block("weekend", `${url}#weekend`), { kind: "h2", text: "Weekend", fragment: "weekend" },
     block(label, destination),
-  ] }, vi.fn(), position, open);
+  ] }, closed, position, open);
   const dialog = document.querySelector(".browser-reader-dialog");
   const region = dialog.querySelector(".browser-reader-scroll");
   const [ferry, weekend, map] = region.querySelectorAll(".browser-reader-link");
   const back = dialog.querySelector("header button");
-  return { dialog, region, ferry, weekend, map, back, open };
+  function close() {
+    dialog.dispatchEvent(new Event("cancel"));
+    dialog.open = false;
+    dialog.dispatchEvent(new Event("close"));
+    expect(closed).toHaveBeenCalledTimes(1);
+    return structuredClone(closed.mock.calls[0][0]);
+  }
+  return { dialog, region, ferry, weekend, map, back, open, close };
 }
+
+function closeAtWeekend() {
+  const current = read();
+  current.region.scrollTop = 924;
+  current.ferry.click();
+  current.weekend.click();
+  current.region.scrollTop = 3142;
+  return current.close();
+}
+
+it("reopens at the current paragraph with only the unconsumed chapter jumps", () => {
+  const position = closeAtWeekend();
+  starts = [1550, 3180, 4367];
+  const first = read(position);
+  expect(document.activeElement).toBe(first.region);
+  expect(first.region.scrollTop).toBe(3142);
+  expect(first.back.hidden).toBe(false);
+  first.back.click();
+  expect(document.activeElement).toBe(first.weekend);
+  expect(first.region.scrollTop).toBe(3070);
+  height = 254;
+  const next = read(first.close());
+  expect(document.activeElement).toBe(next.region);
+  expect(next.back.hidden).toBe(false);
+  next.back.click();
+  expect(document.activeElement).toBe(next.ferry);
+  expect(next.region.scrollTop).toBe(1550 - (254 - 25) / 2);
+  expect(next.back.hidden).toBe(true);
+  expect(first.open).not.toHaveBeenCalled();
+  expect(next.open).not.toHaveBeenCalled();
+  expect(read(next.close()).back.hidden).toBe(true);
+});
+
+it.each([
+  { first: "changed label" },
+  { firstHref: `${url}#weekend` },
+  { fragment: "renamed" },
+  { pageUrl: "https://docs.example/another" },
+])("rejects a stale chapter trail on ordinary reopen (%o)", changes => {
+  const { region, back, open } = read(closeAtWeekend(), changes);
+  expect(document.activeElement).toBe(region);
+  expect(back.hidden).toBe(true);
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("does not refocus an old external reference on an ordinary reopen", () => {
+  const resumed = read(followReference());
+  expect(document.activeElement).toBe(resumed.map);
+  resumed.region.scrollTop = 3388;
+  const next = read(resumed.close());
+  expect(next.region.scrollTop).toBe(3388);
+  expect(document.activeElement).toBe(next.region);
+  expect(next.back.hidden).toBe(false);
+  expect(next.open).not.toHaveBeenCalled();
+});
 
 function followReference() {
   const { dialog, region, ferry, weekend, map, open } = read();

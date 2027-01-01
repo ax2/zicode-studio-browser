@@ -168,11 +168,11 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     return control && control.title === saved.href && control.textContent === saved.text;
   }
   function snapshot(index) {
-    rememberBeforeClose();
     // A new reader will render fresh controls. Keep only data for the current document.
     return {
       scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(),
-      source: page.url, link: linkPosition(index), trail: positions.slice(),
+      source: page.url, trail: positions.slice(),
+      ...(index !== undefined && { link: linkPosition(index) }),
     };
   }
   function returnToReadingPosition() {
@@ -222,6 +222,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     openingLink = true;
     control.setAttribute("aria-disabled", "true");
     try {
+      rememberBeforeClose();
       departure = snapshot(index);
       await onOpenLink(destination.href, departure);
     } catch {
@@ -307,9 +308,9 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   function finishClose() {
     if (!dialog.isConnected) return;
     observer?.disconnect();
-    const anchor = storedReflowAnchor();
+    const position = snapshot();
     dialog.remove();
-    onClose({ scrollTop, size, width: observedWidth, anchor });
+    onClose(position);
   }
   function closeReader() {
     if (dialog.open) {
@@ -333,9 +334,13 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   } else {
     rememberReflowPosition();
   }
-  if (position.source === page.url && position.link && sameLink(position.link)) {
-    if (position.trail?.every(sameLink)) positions = position.trail.slice();
-    restoreLink(position.link);
+  if (position.source === page.url && (!position.link || sameLink(position.link))) {
+    if (position.trail?.every(saved => sameLink(saved) && localTarget(new URL(saved.href)))) {
+      positions = position.trail.slice();
+      back.hidden = !positions.length;
+    }
+    // Only a return from another page should move focus away from the reading region.
+    if (position.link) restoreLink(position.link);
   }
   observer?.observe(scroll);
   return { close: closeReader };
