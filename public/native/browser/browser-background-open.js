@@ -11,7 +11,10 @@ export function createBackgroundOpenButton(page, { onOpen, run, message }) {
     const wasFocused = document.activeElement === button;
     await run(async () => {
       await onOpen(page, { background: true });
-      message.textContent = t("Opened in a background tab");
+      const receipt = document.createElement("span");
+      receipt.dataset.i18nText = "Opened in a background tab";
+      receipt.textContent = t(receipt.dataset.i18nText);
+      message.replaceChildren(receipt);
     });
     if (wasFocused && button.isConnected && document.activeElement === document.body) {
       button.focus({ preventScroll: true });
