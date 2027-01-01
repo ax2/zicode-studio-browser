@@ -329,6 +329,8 @@ export default {
   "Page content": "网页内容",
   "Read page": "读取网页",
   "Browser assistant": "网页助手",
+  "Collapse assistant": "收起助手",
+  "Expand browser assistant": "展开网页助手",
   "Question about this page": "关于本页的问题",
   "Insert question": "填入问题",
   "Explain": "解释内容",

@@ -8,6 +8,7 @@ import { createBrowserCaptureFrames } from "./browser-capture-frames.js";
 import { createBrowserCaptureLinks } from "./browser-capture-links.js";
 import { createBrowserCaptureTables } from "./browser-capture-tables.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
+import { createAssistantCollapse, setAssistantTrigger } from "./browser-assistant-collapse.js";
 import { createBrowserModelAssistant } from "./browser-model-assistant.js";
 import { browserDraftPrompt } from "./browser-chat-draft.js";
 import { browserTranslationSource } from "./browser-translation.js";
@@ -24,14 +25,14 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     update();
     refreshers.push(update);
   }
-  const isOpen = () => dialog.isConnected && (Boolean(dock) || dialog.open);
+  const isOpen = () => dialog.isConnected && (dock ? !dock.host.hidden : dialog.open);
   const dismiss = (restoreFocus = false) => {
     modelAssistant?.dispose();
     if (!dock) { dialog.close(); return; }
     if (dialog.parentNode !== dock.host) return;
     dialog.remove();
     dock.host.hidden = true;
-    dock.trigger.setAttribute("aria-expanded", "false");
+    setAssistantTrigger(dock.trigger, "closed");
     if (restoreFocus) dock.trigger.focus({ preventScroll: true });
     onClose();
   };
@@ -198,8 +199,14 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   }
   const examples = question && createBrowserQuestionExamples(question, dock.host, localize);
   const pausedActions = [];
-  const setBusy = value => {
-    busyCount = Math.max(0, busyCount + (value ? 1 : -1));
+  const collapse = dock?.canResume ? createAssistantCollapse(dialog, dock) : null;
+  let setupCount = 0;
+  const setBusy = (value, operation) => {
+    // Model preferences and notebook lists can load alongside drafts without locking the editor.
+    const delta = value ? 1 : -1;
+    if (operation === "setup") setupCount += delta;
+    else busyCount = Math.max(0, busyCount + delta);
+    if (collapse) collapse.disabled = setupCount > 0 || busyCount > 0;
     const next = busyCount > 0;
     if (next === busy) return;
     busy = next;
@@ -212,7 +219,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     }
     if (busy) {
       for (const button of actions.querySelectorAll("button:not(:disabled)")) {
-        if (button === draftCancelButton) continue;
+        if (button === draftCancelButton || button === collapse) continue;
         button.disabled = true;
         pausedActions.push(button);
       }
@@ -254,6 +261,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     compare.button.addEventListener("click", () => { if (!compare.panel.hidden) clip.panel.hidden = true; });
     clip.button.addEventListener("click", compare.collapse);
   }
+  if (collapse) actions.append(collapse);
   actions.append(close);
   dialog.append(title, source);
   if (dock) dialog.append(time);
@@ -297,7 +305,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     for (const previous of dock.host.children) previous.disposeBrowserModel?.();
     dock.host.replaceChildren(dialog);
     dock.host.hidden = false;
-    dock.trigger.setAttribute("aria-expanded", "true");
+    setAssistantTrigger(dock.trigger, "open");
   } else {
     document.body.append(dialog);
     dialog.showModal();

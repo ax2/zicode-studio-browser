@@ -234,6 +234,11 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-options-panel .ui-select { width: 100%; max-width: none; }
 
 .browser-read svg { width: var(--space-4); height: var(--space-4); }
+.browser-read[data-assistant-collapsed] {
+  color: var(--accent);
+  border-color: currentColor;
+  background: var(--bg-glass-active);
+}
 .browser-capture-dialog { position: fixed; inset: 0; margin: auto; background: var(--bg-solid); color: var(--text); overflow: auto; }
 
 .browser-tab { position: relative; }

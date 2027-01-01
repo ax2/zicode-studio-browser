@@ -115,6 +115,41 @@ it("applies shortcuts to the active sample only and restores its scale if saving
   expect(network).not.toHaveBeenCalled();
 });
 
+it("invalidates a reviewed comparison if a background source closes while the assistant is collapsed", async () => {
+  const page = await start(false);
+  await app.openSource(reading, () => true);
+  page.getByRole("button", { name: "Read page" }).click();
+  (await page.findByRole("button", { name: "Compare open tabs" })).click();
+  const group = page.getByRole("group", { name: "Compare open tabs" });
+  const panel = within(group);
+  panel.getByRole("checkbox", { name: /docs\.example/ }).click();
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  const prepare = panel.getByRole("button", { name: "Prepare comparison draft" });
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  const reviewed = group.querySelectorAll("details");
+  expect(reviewed).toHaveLength(2);
+  reviewed[1].open = true;
+  reviewed[1].querySelector("summary").focus();
+  const fold = page.getByRole("button", { name: "Collapse assistant" });
+  const expand = () => page.getByRole("button", { name: "Expand browser assistant" }).click();
+  fold.click();
+  prepare.click();
+  expand();
+  expect(prepare.disabled).toBe(false);
+  expect(reviewed[1].open).toBe(true);
+  expect(document.activeElement).toBe(reviewed[1].querySelector("summary"));
+  fold.click();
+  page.getByRole("tab", { name: "docs.example" }).parentElement.querySelector(".browser-tab-close").click();
+  await app.finishWindowWrites();
+  expand();
+  expect(prepare.disabled).toBe(true);
+  expect(reviewed[1].isConnected).toBe(false);
+  expect(group.textContent).toContain("A selected tab changed");
+  expect(page.getByRole("complementary").contains(document.activeElement)).toBe(true);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
+
 it("compares two local samples in the real sidebar, then clears the read-only draft", async () => {
   const page = await start(false);
   await app.openSource(reading, () => true);
