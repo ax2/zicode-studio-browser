@@ -201,25 +201,32 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     rememberReflowPosition();
   }
   function localTarget(destination) {
-    if (!destination.hash) return;
-    const sourceUrl = new URL(page.url);
-    const fragment = decodeURIComponent(destination.hash.slice(1));
+    // URL.hash is empty both for a bare URL and for an explicit trailing "#".
+    const marker = destination.href.indexOf("#");
+    if (marker < 0) return;
+    let sourceUrl;
+    try { sourceUrl = new URL(page.url); } catch { return; }
     sourceUrl.hash = "";
-    const targetUrl = new URL(destination.href);
-    targetUrl.hash = "";
-    if (sourceUrl.href === targetUrl.href) return targets.get(fragment);
+    if (sourceUrl.href !== destination.href.slice(0, marker)) return;
+    const raw = destination.href.slice(marker + 1);
+    if (!raw) return article.firstElementChild;
+    // A literal percent sign can belong to the chapter id, even in a malformed escape.
+    if (targets.has(raw)) return targets.get(raw);
+    let decoded;
+    try { decoded = decodeURIComponent(raw); } catch { return; }
+    return targets.get(decoded) ?? (decoded.toLowerCase() === "top" ? article.firstElementChild : undefined);
   }
   async function openLink(control, destination, index) {
     if (openingLink) return;
     message.hidden = true;
-    let target;
-    try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
+    const target = localTarget(destination);
     if (target) {
       positions.push(linkPosition(index));
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
-      scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      if (target === article.firstElementChild) scroll.scrollTop = 0;
+      else scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
       rememberReflowPosition();
       return;
     }
