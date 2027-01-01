@@ -1,0 +1,48 @@
+.browser-bookmark-selection-review {
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.browser-bookmark-selection-review summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.browser-bookmark-choice-counts {
+  display: block;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.browser-bookmark-selection-review ol {
+  list-style: none;
+  margin: 0;
+  padding: var(--space-1);
+  max-block-size: min(34vh, calc(var(--space-12) * 6));
+  overflow: auto;
+}
+
+.browser-bookmark-selection-review li + li {
+  margin-block-start: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+
+.browser-bookmark-selection-review .ui-button {
+  display: block;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+  max-inline-size: 100%;
+  overflow-wrap: anywhere;
+  margin-block: var(--space-1);
+}
+
+.browser-bookmark-selection-review li > button:first-child {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.browser-bookmark-selection-review bdi { min-inline-size: 0; }
+.browser-bookmark-selection-review button span { flex-shrink: 0; font-size: var(--font-size-sm); }

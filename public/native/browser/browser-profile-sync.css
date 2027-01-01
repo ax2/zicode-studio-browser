@@ -1,3 +1,5 @@
+@import url("./browser-bookmark-selection-review.css");
+
 .browser-profile-sync label, .browser-profile-sync textarea, .browser-profile-sync select { display: block; }
 .browser-profile-sync label { margin-block: var(--space-2); }
 .browser-profile-sync select { max-inline-size: 100%; }
