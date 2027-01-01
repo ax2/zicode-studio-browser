@@ -2,6 +2,8 @@ import { loadStudioSettings, addStudioSettingsButton } from "../sdk/standalone-s
 import "../public/native/browser/browser-app.css";
 import "../public/native/browser/browser-downloads.css";
 import "./shell.css";
+import "./workspace-assistant.css";
+import { keepAssistantFocusVisible } from "./workspace-assistant.js";
 import "./sample-find.css";
 import { setupWorkspaceLanguage, workspaceChinese } from "./workspace-language.js";
 import { setupBrowserApp } from "../public/native/browser/browser-app.js";
@@ -75,6 +77,11 @@ function drawPage(url, range, documentChinese) {
 const browserHost = createHost(persistent ? native : memory(), viewport.render, report, { onZoom: viewport.onZoom });
 const app = setupBrowserApp({ ...browserHost, ...offlineDrafts() });
 app.renderContent(byId("app"));
+const assistant = byId("app").querySelector(".browser-assistant");
+if (assistant) {
+  const stopAssistantLayout = keepAssistantFocusVisible(assistant);
+  import.meta.hot?.dispose(stopAssistantLayout);
+}
 if (import.meta.hot) import.meta.hot.accept(() => location.reload());
 
 let removeSettings = addStudioSettingsButton(byId("devbar"));
