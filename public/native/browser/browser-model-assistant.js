@@ -35,7 +35,7 @@ export function browserModelError(reason) {
   return t("Could not load Pi models. Check model settings and retry.");
 }
 
-export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, verifyPage, verifyComparison, translationSource }) {
+export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, canUsePage = () => true, verifyPage, verifyComparison, translationSource }) {
   const element = document.createElement("section"); element.className = "ui-card browser-model-assistant";
   element.setAttribute("aria-label", t("Browser model"));
   const field = document.createElement("label"), title = document.createElement("span"); label(title, "Browser model");
@@ -55,7 +55,9 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     label(ask, selectionScope.checked ? "Send selection and ask" : "Send page and ask");
     label(summarize, selectionScope.checked ? "Send selection and summarize" : "Send page and summarize");
   }
+  if (selectionScope) updateSendLabels();
   selectionScope?.addEventListener("change", updateSendLabels);
+  selectionScope?.addEventListener("change", controls);
   const cancel = button("Cancel model request", cancelRequest);
   const translation = translationSource && document.createElement("div");
   const language = translation && document.createElement("select");
@@ -113,9 +115,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     const blocked = busy || !canStart();
     select.disabled = blocked || !snapshot;
     refresh.disabled = blocked;
-    ask.disabled = blocked || !snapshot?.effectiveBrowserModel || !question?.value.trim();
-    summarize.disabled = blocked || !snapshot?.effectiveBrowserModel;
-    if (translation) translate.disabled = language.disabled = blocked || !snapshot?.effectiveBrowserModel;
+    const pageBlocked = blocked || !snapshot?.effectiveBrowserModel || !canUsePage();
+    ask.disabled = pageBlocked || !question?.value.trim();
+    summarize.disabled = pageBlocked;
+    if (translation) translate.disabled = language.disabled = pageBlocked;
     if (compareButton) {
       compareButton.disabled = blocked || !snapshot?.effectiveBrowserModel || !comparison || comparison.exceedsLimit;
     }
@@ -268,6 +271,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     const reviewRequired = kind === "image" && (!visual || !model?.supportsImages) ||
       kind === "comparison" && (!reviewedComparison || reviewedComparison.exceedsLimit);
     if (busy || !canStart() || !model || !current() || reviewRequired || (kind === "analysis" && !question?.value.trim())) return;
+    if (!visual && !reviewedComparison && !canUsePage()) return;
     const mine = ++generation;
     const requestedQuestion = kind === "analysis" ? question.value.trim() : "";
     const selectionOnly = (kind === "analysis" || kind === "summary") && selectionScope?.checked;
@@ -389,6 +393,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     if (disposed) return; disposed = true; generation += 1;
     question?.removeEventListener("input", controls);
     selectionScope?.removeEventListener("change", updateSendLabels);
+    selectionScope?.removeEventListener("change", controls);
     clearImage();
     cancelRequest();
   } };

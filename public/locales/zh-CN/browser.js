@@ -51,6 +51,7 @@ export default {
   "Send selection and ask": "发送选区并提问",
   "Send selection and summarize": "发送选区并总结",
   "Use only selected text for AI and Chat drafts": "AI 问答、总结及聊天草稿仅使用选中文字",
+  "No text is selected. Select text and read again, or uncheck the box to use the page.": "当前没有选中文字。请选中文字后重新读取，或取消勾选以使用本页正文。",
   "This request exceeds the model input limit. Use less text or fewer attachments.":
     "本次内容超过模型输入上限。请选择更短的文字或减少附入内容。",
   "Send selection to translate": "发送选区并翻译",
