@@ -233,7 +233,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   if (dock?.modelActions) {
     modelAssistant = createBrowserModelAssistant({ actions: dock.modelActions, question, selectionScope, canUsePage,
       prompt: summarize => browserDraftPrompt(capture, { ...aiAttachments(), question: question?.value, summarize }),
-      isCurrent: isOpen, setBusy, artifacts: dock.analysisArtifacts,
+      isCurrent: isOpen, setBusy, page: capture.page, artifacts: dock.analysisArtifacts,
       canStart: () => !busy, verifyPage: dock.verifyPage, verifyComparison: comparison?.verify,
       translationSource: dock.verifyPage && browserTranslationSource(capture),
       notes: createNoteWriter && { capture, writer: createNoteWriter } });

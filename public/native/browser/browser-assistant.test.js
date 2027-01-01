@@ -1128,10 +1128,16 @@ it.each([
   await waitFor(() => expect(save.disabled).toBe(false));
   save.click();
   await waitFor(() => getByRole(host, "button", { name: "Open saved note" }));
+  const { prompt } = modelRequests(modelGateway)[0][1];
+  const sent = JSON.parse(prompt.slice(prompt.indexOf("{\n")));
+  expect(sent).toMatchObject({ selection: "Unstored original selection", selectionTruncated });
+  expect(sent.text).toBe(selectionOnly ? undefined : "Unstored original body");
   const shortenedBody = !selectionOnly && textTruncated;
+  expect(Boolean(sent.textTruncated)).toBe(shortenedBody);
+  expect(Boolean(writes.get("/v2/artifacts/create").provenance.analysis.selectionTruncated)).toBe(sent.selectionTruncated);
   for (const saved of writes.values()) {
     expect(saved.content.includes("Page content was shortened")).toBe(shortenedBody);
-    expect(saved.content.includes("Selected text was shortened")).toBe(selectionOnly && selectionTruncated);
+    expect(saved.content.includes("Selected text was shortened")).toBe(sent.selectionTruncated);
     expect(saved.content).toContain("Fixture answer");
     expect(JSON.stringify(saved)).not.toContain("Unstored original");
   }

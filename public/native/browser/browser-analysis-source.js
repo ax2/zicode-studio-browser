@@ -15,6 +15,27 @@ export function analysisWebUrl(value) {
   return null;
 }
 
+// Whole page prompts include the selected passage as well as the body.
+export function analysisTextLimits(page, { kind, selectionOnly }) {
+  if (kind !== "analysis" && kind !== "summary") return {};
+  const limits = {};
+  if (!selectionOnly && page?.textTruncated === true) limits.textTruncated = true;
+  if (page?.selectionTruncated === true) limits.selectionTruncated = true;
+  // Older captures only give the combined flag. Don't guess which part was shortened.
+  if (!selectionOnly && page?.truncated === true && !limits.textTruncated && !limits.selectionTruncated) {
+    limits.truncated = true;
+  }
+  return limits;
+}
+
+export function analysisLimitLabels(source) {
+  const labels = [];
+  if (source.textTruncated) labels.push("Page content was shortened");
+  if (source.selectionTruncated) labels.push("Selected text was shortened");
+  if (source.truncated) labels.push("Partial capture");
+  return labels;
+}
+
 // Notes and Artifacts cite the same reviewed capture, without storing image pixels.
 export function browserAnalysisPageSource(capture, analysis) {
   const { url, title } = capture.page;
@@ -23,10 +44,8 @@ export function browserAnalysisPageSource(capture, analysis) {
   if (!pageUrl || !browserAnalysisLabel(analysis?.kind) || typeof analysis?.text !== "string" || !analysis.text.trim()) {
     throw invalid();
   }
-  const textTruncated = (analysis.kind === "summary" || analysis.kind === "analysis") &&
-    !analysis.selectionOnly && capture.page.textTruncated === true;
   const base = { url, title, capturedAt: capture.capturedAt, documentRevision: capture.documentRevision,
-    ...(textTruncated && { textTruncated: true }) };
+    ...analysisTextLimits(analysis.textLimits ?? capture.page, analysis) };
   if (analysis.kind !== "image") return base;
 
   const image = analysis.image;
