@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createReaderLink } from "./browser-reader-link.js";
+import { createReaderFind } from "./browser-reader-find.js";
 
 const textElement = (tag, text) => {
   const node = document.createElement(tag);
@@ -33,7 +34,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     control.dataset.i18nTitle = label;
     control.title = t(label);
     labelControl(control, label);
-    control.addEventListener("click", action);
+    if (action) control.addEventListener("click", action);
     return control;
   };
   let size = position.size ?? 1;
@@ -57,6 +58,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     size = next;
     paintSize();
     restoreReadingAnchor(anchor);
+    find.reflow();
     rememberReflowPosition();
   }
   function readingAnchor() {
@@ -140,7 +142,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     return { block, offset, height, range, lineOffset };
   }
   paintSize();
-  controls.append(back, smaller, larger, close);
+  const findToggle = button("Find in article", "");
+  findToggle.classList.add("browser-reader-find-toggle");
+  findToggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>';
+  controls.append(back, smaller, larger, findToggle, close);
   header.append(readerLabel("span", "Reading mode"), controls);
   const scroll = document.createElement("div");
   scroll.className = "browser-reader-scroll";
@@ -280,7 +285,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   if (page.truncated) article.append(readerLabel("p", "Page content was shortened"));
   const readingBlocks = Array.from(article.querySelectorAll(":scope > :not(ol, ul), :scope > :is(ol, ul) > li"));
   scroll.append(article);
-  dialog.append(header, message, scroll);
+  const find = createReaderFind({ dialog, scroll, toggle: findToggle,
+    blocks: readingBlocks.filter(block => block !== source && !block.hasAttribute("data-i18n-text")),
+  });
+  dialog.append(header, message, find.element, scroll);
   const rememberPosition = () => { scrollTop = scroll.scrollTop; };
   let observedWidth, reflowAnchor;
   function rememberReflowPosition() {
@@ -289,14 +297,18 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     reflowAnchor = scrollTop ? reflowReadingAnchor() : undefined;
   }
   scroll.addEventListener("scroll", () => {
+    if (scroll.clientWidth === observedWidth) find.onScroll();
     // Keep the pre-reflow anchor even if the width change itself fires a scroll event.
     if (scroll.scrollTop !== scrollTop && scroll.clientWidth === observedWidth) rememberReflowPosition();
   });
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
     const width = scroll.clientWidth;
-    if (!width || width === observedWidth) return;
-    observedWidth = width;
-    restoreReadingAnchor(reflowAnchor);
+    if (!width) return;
+    if (width !== observedWidth) {
+      observedWidth = width;
+      restoreReadingAnchor(reflowAnchor);
+    }
+    find.reflow();
     rememberPosition();
   }) : undefined;
   function rememberBeforeClose() {
@@ -306,6 +318,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   // Capture before native Escape closes the dialog and the scroll box no longer has layout.
   dialog.addEventListener("cancel", rememberBeforeClose);
   function finishClose() {
+    find.clear();
     if (!dialog.isConnected) return;
     observer?.disconnect();
     const position = snapshot();

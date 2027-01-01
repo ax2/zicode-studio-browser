@@ -198,6 +198,8 @@ export default {
   "Studio closed before this download finished": "Studio 关闭时下载尚未完成",
   "This download can’t be resumed after Studio closes. Return to the page that started it, download again, and choose where to save when prompted.": "关闭 Studio 后无法继续这次下载。请回到发起下载的网页重新下载，并在提示时选择保存位置。",
   "Find in page": "页面内查找",
+  "Find in article": "在文章中查找",
+  "Close article search": "关闭文章查找",
   "Match case": "区分大小写",
   "Previous match": "上一处匹配",
   "Next match": "下一处匹配",
