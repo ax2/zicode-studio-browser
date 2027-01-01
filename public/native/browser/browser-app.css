@@ -168,6 +168,13 @@ body[data-active-plugin="com.zicode.browser"] .main .plugin-main-view { padding-
 .browser-compare-choices label > span { min-inline-size: 0; }
 .browser-comparison-tab { font-weight: 600; }
 .browser-comparison-address { display: block; color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-comparison-answer { list-style: none; padding-inline-start: 0; }
+.browser-comparison-answer summary { overflow-wrap: anywhere; }
+.browser-comparison-answer .browser-comparison-address { font-weight: normal; }
+.browser-comparison-answer .browser-answer-tab { color: var(--accent); }
+.browser-comparison-answer p { color: var(--text-secondary); font-size: var(--font-size-sm); }
+.browser-comparison-answer label { display: block; margin-block-start: var(--space-2); }
+.browser-comparison-answer textarea { display: block; box-sizing: border-box; inline-size: 100%; margin-block-start: var(--space-1); }
 .browser-capture-dialog .browser-compare-preview textarea { height: min(24vh, calc(var(--space-12) * 4)); }
 .browser-capture-tables-scroll table { border-collapse: collapse; margin-block-end: var(--space-2); }
 .browser-capture-tables-scroll caption { text-align: start; font-weight: 600; }

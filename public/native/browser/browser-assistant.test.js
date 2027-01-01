@@ -1196,9 +1196,12 @@ it("sends only the reviewed comparison to the configured browser model and keeps
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(toggle);
   expect(queryByRole(host, "group", { name: "Compare open tabs" })).toBeNull();
-  expect(within(getByRole(host, "list", { name: "Comparison sources" })).getAllByRole("listitem").map(node => node.textContent)).toEqual([
-    "Manual · https://example.org/manual", "Chosen page · https://example.invalid/chosen · Page content was shortened · Selected text was shortened",
+  const citations = within(getByRole(host, "list", { name: "Comparison sources" })).getAllByRole("listitem");
+  expect(citations.map(node => node.querySelector("summary").textContent)).toEqual([
+    "[1] Manual · Tab at send time 1 https://example.org/manual",
+    "[2] Chosen page · Tab at send time 2 https://example.invalid/chosen · Page content was shortened · Selected text was shortened",
   ]);
+  expect(Array.from(citations[1].querySelectorAll("textarea"), field => field.value)).toEqual(["Partial reviewed selection", "Reviewed terms"]);
 
   getByRole(host, "button", { name: "Save analysis to Artifacts" }).click();
   await waitFor(() => getByRole(host, "button", { name: "Open saved artifact" }));
@@ -1354,9 +1357,10 @@ it.each([false, true])("uses the reviewed selection scope independently for each
   await waitFor(() => getByRole(host, "textbox", { name: "Browser model answer" }));
   const list = within(getByRole(host, "list", { name: "Comparison sources" }));
   const [primary, peer] = list.getAllByRole("listitem");
-  expect(primary.textContent).toBe("Manual · https://example.org/manual");
+  expect(primary.querySelector("summary").textContent).toBe("[1] Manual · Tab at send time 1 https://example.org/manual");
   const suffix = selectionTruncated ? " · Selected text was shortened" : "";
-  expect(peer.textContent).toBe("Chosen page · https://example.invalid/chosen · Selected text" + suffix);
+  expect(peer.querySelector("summary").textContent).toBe(`[2] Chosen page · Tab at send time 2 https://example.invalid/chosen · Selected text${suffix}`);
+  expect(Array.from(peer.querySelectorAll("textarea"), field => field.value)).toEqual(["Peer reviewed selection"]);
   const [, request] = modelRequests(modelGateway)[0];
   expect(request.prompt).not.toContain("Peer full-page material");
   const { sources } = JSON.parse(request.prompt.slice(request.prompt.indexOf("{\n")));
