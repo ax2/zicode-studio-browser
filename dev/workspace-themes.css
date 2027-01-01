@@ -1,0 +1,102 @@
+/* Standalone shell only. The desktop provides the same variables when embedded.
+   Keep the offline preview usable when there is no Studio settings snapshot. */
+:root {
+  --bg-solid: #ffffff;
+  --text-primary: #1b3039;
+  --text-secondary: #526976;
+  --accent: #086c62;
+  --danger: #a3342a;
+  --border: #d9e2e6;
+  --bg-glass: #f3f7f9;
+  --bg-glass-hover: #e7eff2;
+  --bg-glass-active: #d6eeea;
+  --header-bg: #f1f6f7;
+  --demo-bar: #143038;
+  --demo-muted: #c9dedf;
+  --demo-action: #ffffff;
+  --text: var(--text-primary);
+  --bg-hover: var(--bg-glass-hover);
+  --shadow-lg: 0 var(--space-3) var(--space-12) #153b4c26;
+  color: var(--text-primary);
+  background: var(--bg-solid);
+  accent-color: var(--accent);
+}
+
+:root[data-theme="night"] {
+  --bg-solid: #212121;
+  --text-primary: #e8e8e8;
+  --text-secondary: #bcbcbc;
+  --accent: #d0d0d0;
+  --danger: #ffaaa2;
+}
+
+:root[data-theme="midnight"] {
+  --bg-solid: #000000;
+  --text-primary: #e2e7ee;
+  --text-secondary: #a8b2bd;
+  --accent: #9bbad5;
+  --danger: #ffaaa2;
+}
+
+:root[data-theme="dawn"] {
+  --bg-solid: #1a1d26;
+  --text-primary: #edeff6;
+  --text-secondary: #b3baca;
+  --accent: #acbfee;
+  --danger: #ffaaa2;
+}
+
+:root[data-theme="clean"] {
+  --bg-solid: #ffffff;
+  --text-primary: #202326;
+  --text-secondary: #505b66;
+  --accent: #035e94;
+}
+
+:root[data-theme="terracotta"] {
+  --bg-solid: #f4f1ec;
+  --text-primary: #302722;
+  --text-secondary: #594e47;
+  --accent: #833f22;
+}
+
+:root[data-theme="sage"] {
+  --bg-solid: #f0f2ec;
+  --text-primary: #232c20;
+  --text-secondary: #495443;
+  --accent: #405d33;
+}
+
+/* Opaque surfaces keep text legible when a menu covers a busy page. */
+:root[data-theme] {
+  --bg-glass: color-mix(in srgb, var(--text-primary) 4%, var(--bg-solid));
+  --bg-glass-hover: color-mix(in srgb, var(--text-primary) 9%, var(--bg-solid));
+  --bg-glass-active: color-mix(in srgb, var(--accent) 14%, var(--bg-solid));
+  --border: color-mix(in srgb, var(--text-primary) 24%, var(--bg-solid));
+  --header-bg: var(--bg-glass);
+  --demo-bar: var(--bg-glass);
+  --demo-muted: var(--text-secondary);
+  --demo-action: var(--accent);
+  --shadow-lg: 0 var(--space-3) var(--space-12) rgb(0 0 0 / 24%);
+}
+
+:where(button, input, select, textarea, summary, a):focus-visible {
+  outline: var(--space-0-5) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-0-5));
+}
+
+/* The primary fill already uses the accent. Inset its ring in the text color. */
+button.ui-button--primary:focus-visible {
+  outline-color: currentColor;
+  outline-offset: calc(-1 * var(--space-1));
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+::selection {
+  color: var(--bg-solid);
+  background: var(--accent);
+}
