@@ -57,14 +57,45 @@ export function browserAnalysisArtifact(capture, analysis) {
   };
 }
 
+const uncertain = "Could not confirm the save. Check Artifacts before trying again.";
+const changed = "Page or destination changed. Read the page again.";
+
+class ArtifactReceiptError extends Error {
+  constructor(label) {
+    super(t(label));
+    this.label = label;
+  }
+}
+
+export function browserArtifactSaveMessage(error) {
+  if (error instanceof ArtifactReceiptError) return error.label;
+  if (error instanceof TypeError || error?.name === "AbortError" || error?.message === "Artifacts request timed out") {
+    return uncertain;
+  }
+  return "Could not save analysis. Try again.";
+}
+
+function readReceipt(artifact, sceneId, workspaceId) {
+  const id = artifact?.id;
+  // openSavedArtifact accepts string IDs up to 128 UTF-16 units. Never normalize an opaque ID.
+  if (typeof id !== "string" || !id || id.length > 128 || id !== id.trim() || /\p{Cc}/u.test(id) ||
+      (artifact.sceneId !== undefined && artifact.sceneId !== sceneId) ||
+      (artifact.workspaceId !== undefined && artifact.workspaceId !== workspaceId)) {
+    throw new ArtifactReceiptError(uncertain);
+  }
+  return Object.freeze({ id });
+}
+
 export function createBrowserAnalysisArtifacts({ capture, getTarget, isCurrent, gateway }) {
   const { sceneId, workspaceId } = getTarget() ?? {};
   const saved = new WeakMap();
+  const receipts = new WeakSet();
   let pending = false;
   const check = () => {
+    const target = getTarget();
     if (!sceneId || !workspaceId || !isCurrent() ||
-        getTarget()?.sceneId !== sceneId || getTarget()?.workspaceId !== workspaceId) {
-      throw new Error(t("Page or destination changed. Read the page again."));
+        target?.sceneId !== sceneId || target?.workspaceId !== workspaceId) {
+      throw new ArtifactReceiptError(changed);
     }
   };
   return {
@@ -76,11 +107,18 @@ export function createBrowserAnalysisArtifacts({ capture, getTarget, isCurrent, 
       pending = true;
       try {
         const result = await gateway.create(sceneId, workspaceId, draft);
-        if (!result?.artifact?.id) throw new Error(t("Could not save analysis. Try again."));
-        saved.set(analysis, result.artifact);
-        return result.artifact;
+        const receipt = readReceipt(result?.artifact, sceneId, workspaceId);
+        // Remember the completed write for a return to this destination, even if it is now inactive.
+        saved.set(analysis, receipt);
+        receipts.add(receipt);
+        check();
+        return receipt;
       } finally { pending = false; }
     },
-    open(artifact) { check(); openSavedArtifact(artifact.id, { sceneId, workspaceId }); },
+    open(receipt) {
+      check();
+      if (!receipts.has(receipt)) throw new ArtifactReceiptError(changed);
+      openSavedArtifact(receipt.id, { sceneId, workspaceId });
+    },
   };
 }
