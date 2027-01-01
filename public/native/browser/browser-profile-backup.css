@@ -17,6 +17,7 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.browser-session-transfer { scroll-padding-block: var(--space-2); }
 .browser-session-transfer > fieldset { margin-block-start: var(--space-4); }
 .browser-session-transfer :is(fieldset fieldset, section, footer) { width: 100%; }
 .browser-session-transfer fieldset fieldset {
@@ -78,7 +79,7 @@
 .browser-session-transfer :is(section:empty, ol:empty, [role="status"]:empty) { display: none; }
 .browser-session-transfer ol:not(:empty) {
   margin-block-start: var(--space-2);
-  padding-inline-start: var(--space-5);
+  padding-inline-start: var(--space-8);
   max-height: 20vh;
   overflow: auto;
 }
@@ -89,3 +90,22 @@
 .browser-session-transfer li + li { margin-block-start: var(--space-1); }
 .browser-session-transfer li > bdi + bdi { display: block; color: var(--text-secondary); }
 .browser-session-transfer footer { justify-content: flex-end; margin-block-start: var(--space-2); }
+.browser-session-find {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+.browser-session-find input { min-width: 0; width: 100%; }
+.browser-session-find [role="status"], .browser-session-find-note {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.browser-session-find-note { margin-block: var(--space-1); }
+.browser-session-transfer li[aria-current="true"] {
+  background: var(--bg-glass-active);
+  outline: var(--space-0-5) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-0-5));
+  border-radius: var(--radius);
+}
