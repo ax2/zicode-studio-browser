@@ -376,24 +376,27 @@ it.each([false, true])("relabels an open bookmark review without changing its de
 it.each([
   [true, "missing parent"], [false, "missing parent"],
   [true, "hidden conflict"], [false, "hidden conflict"],
+  [true, "empty version"], [true, "missing bookmark"], [true, "extra folder"],
 ])("discards a damaged bookmark preview and accepts a fresh review (restoring=%s, %s)", async (restoring, damage) => {
   let count = 0;
   const { screen, requests } = await openSync(({ kind, profileId }) => {
-    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 2 }] };
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [
+      { id: "saved", created: 1700000000, count: 2 }, { id: "other-version", created: 1700000000, count: 1 },
+    ] };
     if (kind === "cancel") throw Error("Browser sync worker stopped");
     if (kind === "approve") return { kind: "receiveBookmarks" };
-    const damaged = ++count === 1;
+    const tree = { folders: [], bookmarks: [bookmark("visible", "Visible bookmark", 0), bookmark("other", "Second bookmark", 1)] };
+    const linkChanges = {};
+    if (++count === 1) {
+      if (damage === "hidden conflict") linkChanges.other = { kind: "restore", destination: { previous: ["Library"], incoming: [] } };
+      if (damage === "missing parent") tree.bookmarks[1].folderId = "missing";
+      if (damage === "empty version") tree.bookmarks = [];
+      if (damage === "missing bookmark") tree.bookmarks.pop();
+      if (damage === "extra folder") tree.folders.push({ id: "extra", title: "Empty", parentId: null, position: 2 });
+    }
     return {
       profileId, reviewId: "incoming-" + count, peerProfileId: peer, peerFingerprint: fingerprint,
-      preview: { kind: "receiveBookmarks", restoring,
-        linkChanges: damaged && damage === "hidden conflict"
-          ? { other: { kind: "restore", destination: { previous: ["Library"], incoming: [] } } } : {},
-        tree: {
-          folders: [],
-          bookmarks: [bookmark("visible", "Visible bookmark", 0),
-            { ...bookmark("other", "Second bookmark", 1), folderId: damaged && damage === "missing parent" ? "missing" : null }],
-        },
-      },
+      preview: { kind: "receiveBookmarks", restoring, tree, linkChanges },
     };
   });
   const start = await screen.findByRole("button", { name: restoring ? "Preview bookmark version" : "Review received settings" });
@@ -406,7 +409,19 @@ it.each([
   expect(screen.queryByRole("group", { name: "Select bookmarks and folders" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: /I verified/ })).toBeNull();
   expect(screen.queryByText("Visible bookmark")).toBeNull();
-  expect(requests.slice(-1)).toEqual([{ kind: "cancel", reviewId: "incoming-1" }]);
+  expect(requests.filter(r => r.kind === "cancel")).toEqual([{ kind: "cancel", reviewId: "incoming-1" }]);
+  if (restoring) {
+    const versions = screen.getByRole("combobox", { name: "Local bookmark versions" });
+    expect(versions.value).toBe("saved");
+    expect(start.nextElementSibling).toBe(screen.getByRole("alert"));
+    setLocale("zh-CN");
+    expect(screen.getByRole("alert").textContent).toBe(t(failure));
+    fireEvent.change(versions, { target: { value: "other-version" } });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    setLocale("en");
+    expect(versions.selectedOptions[0].textContent).toMatch(/1 entry$/);
+    fireEvent.change(versions, { target: { value: "saved" } });
+  }
   expect(requests.some(r => r.kind === "approve")).toBe(false);
   if (!restoring) expect(input.value).toBe("synthetic-transfer");
   start.click();
@@ -1475,7 +1490,8 @@ it.each(["bookmark", "settings"])("distinguishes same-second %s versions and dis
   const bookmarks = type === "bookmark";
   const list = bookmarks ? "bookmarkHistory" : "settingHistory";
   const operation = bookmarks ? "previewBookmarkHistory" : "previewSettingHistory";
-  const history = ["first", "second"].map(id => ({ id, created: 1700000000, count: 2 }));
+  const count = bookmarks ? 1 : 2;
+  const history = ["first", "second"].map(id => ({ id, created: 1700000000, count }));
   const { screen, requests } = await openSync(({ kind, snapshot, profileId }) => {
     if (kind === "state") return { ...senderState(), [list]: history };
     if (kind === "cancel") return;
@@ -1491,12 +1507,13 @@ it.each(["bookmark", "settings"])("distinguishes same-second %s versions and dis
   });
   const versions = await screen.findByRole("combobox", { name: "Local " + type + " versions" });
   const labels = () => Array.from(versions.options, option => option.textContent);
-  expect(labels()).toEqual([expect.stringMatching(/^#1 · .*2 entries$/), expect.stringMatching(/^#2 · .*2 entries$/)]);
+  const suffix = bookmarks ? "1 entry" : "2 entries";
+  expect(labels()).toEqual(history.map((_, index) => expect.stringMatching(new RegExp(`^#${index + 1} · .* · ${suffix}$`))));
   const preview = screen.getByRole("button", { name: "Preview " + type + " version" });
   fireEvent.change(versions, { target: { value: "second" } });
   setLocale("zh-CN");
   expect(versions.value).toBe("second");
-  expect(labels()[1]).toMatch(/^#2 · .*2 项$/);
+  expect(labels()[1]).toMatch(new RegExp(`^#2 · .* · ${count} 项$`));
   preview.click();
   const review = await screen.findByRole("button", { name: t(bookmarks ? "Restore selected bookmarks" : "Restore reviewed settings") });
   expect(review.disabled).toBe(true);
@@ -1512,7 +1529,8 @@ it("keeps a valid bookmark version available without offering damaged or ambiguo
   const { screen, requests } = await openSync(({ kind }) => {
     if (kind === "state") return { ...senderState(), bookmarkHistory: [
       duplicate, { ...duplicate, created: 1690000000 }, null, { ...valid, id: " " },
-      { ...valid, id: "invalid-time", created: 1e15 }, { ...valid, id: "bad-count", count: -1 }, valid,
+      { ...valid, id: "invalid-time", created: 1e15 }, { ...valid, id: "bad-count", count: -1 },
+      { ...valid, id: "empty-version", count: 0 }, { ...valid, id: "too-many", count: 129 }, valid,
     ] };
     throw new Error("This bookmark version is unavailable. Review another version.");
   });
