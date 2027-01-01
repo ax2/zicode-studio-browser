@@ -6,6 +6,19 @@
 .browser-profile-backup-preview :is(th, td) { padding: var(--space-2); text-align: start; vertical-align: top; overflow-wrap: anywhere; border-block-end: 1px solid var(--border); }
 .browser-profile-backup-preview thead { color: var(--text-secondary); font-size: var(--font-size-sm); }
 
+.browser-session-capacity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+  margin-block-start: var(--space-2);
+  font-size: var(--font-size-sm);
+  background: var(--bg-glass-active);
+  padding: var(--space-2);
+  border-inline-start: var(--space-1) solid var(--danger, var(--accent));
+  border-radius: var(--radius);
+  color: var(--text);
+}
+
 .browser-session-transfer :is(fieldset, section, ol) {
   min-inline-size: 0;
   margin: 0;

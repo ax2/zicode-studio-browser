@@ -61,6 +61,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     review = null;
     lookup?.dispose?.();
     lookup = undefined;
+    preview.removeAttribute("aria-describedby");
     preview.replaceChildren();
     actions.replaceChildren(close);
     if (old && dialog.open) fieldset.prepend(selected.list, selected.selection, save);
@@ -95,7 +96,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
       }
       review = result;
       const apply = action("Add tabs to this profile", () => {
-        if (!dialog.open || !apply.isConnected || result !== review) return;
+        if (apply.disabled || !dialog.open || !apply.isConnected || result !== review) return;
         return run(async () => {
           const added = review.tabs;
           let session;
@@ -111,7 +112,6 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         }, choose);
       });
       apply.classList.add("ui-button--primary");
-      apply.disabled = !review.tabs.length;
       selected.list.remove();
       selected.selection.remove();
       save.remove();
