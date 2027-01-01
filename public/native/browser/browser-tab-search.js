@@ -24,17 +24,25 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     node.textContent = text;
     return node;
   };
+  const label = (tag, key, className) => {
+    const node = element(tag, className, t(key));
+    node.dataset.i18nText = key;
+    return node;
+  };
   const dialog = element("dialog", "browser-tab-search-dialog browser-tab-lookup ui-panel");
-  const heading = closed ? t("Search closed tabs") : t("Search tabs");
-  dialog.setAttribute("aria-label", heading);
+  const heading = closed ? "Search closed tabs" : "Search tabs";
+  dialog.dataset.i18nAriaLabel = heading;
+  dialog.setAttribute("aria-label", t(heading));
   const input = element("input", "ui-input");
   input.type = "search";
-  input.placeholder = t("Search titles, groups or addresses");
+  input.dataset.i18nPlaceholder = "Search titles, groups or addresses";
+  input.dataset.i18nAriaLabel = input.dataset.i18nPlaceholder;
+  input.placeholder = t(input.dataset.i18nPlaceholder);
   input.setAttribute("aria-label", input.placeholder);
   const results = element("div", "browser-tab-search-results");
   const message = element("p", "browser-tab-search-status");
   message.setAttribute("role", "status");
-  const close = element("button", "ui-button ui-button--secondary ui-button--sm", t("Close"));
+  const close = label("button", "Close", "ui-button ui-button--secondary ui-button--sm");
   close.type = "button";
   close.addEventListener("click", dismiss);
   const match = createTabMatcher();
@@ -55,7 +63,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
         render();
         input.focus();
       }
-      message.textContent = t(String(error?.message ?? error));
+      message.replaceChildren(label("span", String(error?.message ?? error)));
     } finally {
       busy = false;
     }
@@ -76,10 +84,12 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     matches = match(tabs, input.value, groupLabel);
     localRows.length = 0;
     results.replaceChildren();
-    const count = `${matches.length} / ${tabs.length}`;
-    message.textContent = matches.length
-      ? [count, closed ? t("Newest first") : ""].filter(Boolean).join(" · ")
-      : t("No matching tabs");
+    if (matches.length) {
+      message.textContent = `${matches.length} / ${tabs.length}`;
+      if (closed) message.append(" · ", label("span", "Newest first"));
+    } else {
+      message.replaceChildren(label("span", "No matching tabs"));
+    }
     const active = getActive();
     for (const { tab, position, address } of matches) {
       const title = element("bdi", "browser-tab-search-title", tab.title || tab.url);
@@ -101,7 +111,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
       } else button.title = tab.url;
       if (!closed && tab.id === active) {
         button.setAttribute("aria-current", "true");
-        line.append(element("span", "browser-tab-search-current", t("Current")));
+        line.append(label("span", "Current", "browser-tab-search-current"));
       }
       const ordinal = element("span", "browser-tab-search-position", String(position));
       button.append(ordinal, createBrowserTabIcon(tab.url, getIcon(tab.id)), details);
@@ -145,7 +155,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   dialog.addEventListener("close", finish, { once: true });
   const footer = element("footer", "browser-tab-search-footer");
   footer.append(message, close);
-  dialog.append(element("h2", "", heading), input, results, footer);
+  dialog.append(label("h2", heading), input, results, footer);
   document.body.append(dialog);
   render();
   dialog.showModal();

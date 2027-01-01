@@ -419,6 +419,73 @@ it.each(["escape", "cancel", "button", "select"])("releases the lookup before a 
   expect(onClose).toHaveBeenCalledTimes(2);
 });
 
+it.each([false, true])("relabels a live lookup without replacing the focused match (closed: %s)", async closed => {
+  mockDialog();
+  setLocale("zh-CN");
+  const onSelect = vi.fn();
+  const onClose = vi.fn();
+  const tabs = ["one", "two", "three"].map(id => ({
+    id, title: "Close", url: "https://docs.example/guide", group: { id, name: "Open" },
+  }));
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => tabs, getActive: () => "two", getIcon: () => undefined, onSelect, onClose,
+  });
+  const search = getByRole(dialog, "searchbox");
+  const results = dialog.querySelector(".browser-tab-search-results");
+  const status = getByRole(dialog, "status");
+  fireEvent.input(search, { target: { value: "docs" } });
+  fireEvent.keyDown(search, { key: "ArrowDown" });
+  fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
+  const focused = document.activeElement;
+  results.scrollTop = 45;
+  for (const locale of ["en", "zh-CN", "en"]) {
+    setLocale(locale);
+    const title = t(closed ? "Search closed tabs" : "Search tabs");
+    const hint = t("Search titles, groups or addresses");
+    expect(dialog.getAttribute("aria-label")).toBe(title);
+    expect(dialog.querySelector("h2").textContent).toBe(title);
+    expect(getByRole(dialog, "searchbox", { name: hint })).toBe(search);
+    expect(search.placeholder).toBe(hint);
+    expect(search.value).toBe("docs");
+    expect(dialog.querySelector("footer button").textContent).toBe(t("Close"));
+    expect(status.textContent).toBe(closed ? `3 / 3 · ${t("Newest first")}` : "3 / 3");
+    expect(document.activeElement).toBe(focused);
+    expect(results.scrollTop).toBe(45);
+    expect(focused.querySelector(".browser-tab-search-position").textContent).toBe("2");
+    expect(focused.querySelector(".browser-tab-search-group").textContent).toBe("Open (2/3)");
+    expect(focused.querySelector(".browser-tab-search-title").textContent).toBe("Close");
+    expect(focused.querySelector(".browser-tab-search-current")?.textContent).toBe(closed ? undefined : t("Current"));
+  }
+  expect(onSelect).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  focused.click();
+  await waitFor(() => expect(onClose).toHaveBeenCalledExactlyOnceWith("two"));
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith("two");
+});
+
+it.each([false, true])("keeps text selection through empty and matching lookup states (closed: %s)", closed => {
+  mockDialog();
+  setLocale("zh-CN");
+  const dialog = showBrowserTabSearch({
+    closed, getTabs: () => [{ id: "one", title: "Open", url: "https://docs.example/" }],
+    getActive: () => "one", getIcon: () => undefined, onSelect: vi.fn(), onClose: vi.fn(),
+  });
+  const search = getByRole(dialog, "searchbox");
+  const status = getByRole(dialog, "status");
+  fireEvent.input(search, { target: { value: "Missing" } });
+  search.setSelectionRange(1, 6, "backward");
+  setLocale("en");
+  expect(status.textContent).toBe("No matching tabs");
+  expect(document.activeElement).toBe(search);
+  expect([search.selectionStart, search.selectionEnd, search.selectionDirection]).toEqual([1, 6, "backward"]);
+  fireEvent.input(search, { target: { value: "Open" } });
+  setLocale("zh-CN");
+  expect(status.textContent).toBe(closed ? "1 / 1 · 最近关闭的在前" : "1 / 1");
+  expect(search.value).toBe("Open");
+  expect(dialog.querySelector(".browser-tab-search-title").textContent).toBe("Open");
+  dialog.close();
+});
+
 it("removes a closed result without selecting another tab or losing the query", async () => {
   mockDialog();
   const popup = { id: "popup", title: "Reference popup", url: "https://example.test/popup" };
