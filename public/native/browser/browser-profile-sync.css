@@ -7,7 +7,8 @@
 .browser-profile-sync dd { margin-inline-start: var(--space-3); }
 .browser-profile-sync > p:empty, .browser-profile-sync > section:empty { display: none; }
 .browser-bookmark-sync-tree ul { margin-block: var(--space-1); padding-inline-start: var(--space-4); list-style: none; }
-.browser-bookmark-sync-tree label { margin-block: var(--space-1); overflow-wrap: anywhere; }
+.browser-bookmark-sync-tree label { margin-block: var(--space-1); }
+.browser-bookmark-sync-tree li { overflow-wrap: anywhere; }
 .browser-bookmark-sync-tree { min-inline-size: 0; padding: 0; border: 0; }
 .browser-bookmark-sync-tree legend { padding: 0; font-weight: 600; }
 .browser-bookmark-sync-tree > p { color: var(--text-secondary); font-size: var(--font-size-sm); }

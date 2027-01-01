@@ -236,7 +236,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         bookmarkTree = createBookmarkSyncTree(details.tree, receivingBookmarks ? {
           selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions,
           linkChanges: details.linkChanges, onSelection: () => updateApproval(),
-        } : {});
+        } : { catalogLabels: visibleTree.labels });
         if (bookmarkSend && JSON.stringify(bookmarkTree.transferRows()) !== JSON.stringify(expectedRows)) {
           throw new Error("Browser sync preview is unavailable");
         }
