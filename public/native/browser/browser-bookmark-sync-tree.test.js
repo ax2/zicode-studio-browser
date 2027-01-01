@@ -82,26 +82,64 @@ it.each([
   ["restore hiding a URL change", { kind: "restore", previousUrl: "https://old.example/", url: "https://docs.example/" }],
   ["restore hiding a title conflict", { kind: "restore", titleConflict: true }],
   ["partial title alongside a move", { kind: "update", previousTitle: "Earlier", destination: { previous: [], incoming: ["B"] } }],
-  ["partial URL alongside a rename", { kind: "update", previousUrl: "https://old.example/", previousTitle: "Old", title: "Guide" }],
-  ["invalid conflict flag", { kind: "update", titleConflict: 0, previousTitle: "Old", title: "Guide" }],
+  ["partial URL alongside a rename", { kind: "update", previousUrl: "https://old.example/", previousTitle: "Old", title: "Guide guide" }],
+  ["invalid conflict flag", { kind: "update", titleConflict: 0, previousTitle: "Old", title: "Guide guide" }],
   ["missing conflict value", { kind: "update", titleConflict: true, previousTitle: "Earlier" }],
   ["missing previous URL", { kind: "update", urlConflict: true, url: "https://docs.example/" }],
   ["incomplete location", { kind: "update", destination: { previous: [] } }],
   ["incomplete path segment", { kind: "update", destination: { previous: [], incoming: [null] } }],
-  ["link marked as a folder rename", { kind: "folderTitle", title: "Guide", previousTitle: "Old" }],
+  ["link marked as a folder rename", { kind: "folderTitle", title: "Guide guide", previousTitle: "Old" }],
 ])("does not present an unreviewable change (%s)", (_, change) => {
   expect(() => createBookmarkSyncTree(tree, {
     selectable: true, linkChanges: { guide: change },
   })).toThrow("Browser sync preview is unavailable");
 });
 
+it.each([false, true])("checks each incoming field against the matching ID, including equal URLs (restoring=%s)", restoring => {
+  const choice = { kind: "update", previousTitle: "Earlier", title: "Guide guide", titleConflict: true };
+  const rename = { kind: "folderTitle", previousTitle: "Old folder", title: "Folder books" };
+  const unavailable = restoring ? "This bookmark version is unavailable. Review another version." : "Browser sync preview is unavailable";
+  const review = (linkChanges, selectionExclusions = []) => createBookmarkSyncTree(tree, {
+    selectable: true, restoring, linkChanges, selectionExclusions,
+  });
+  expect(() => review({ second: choice })).toThrow(unavailable);
+  expect(() => review({ books: { ...rename, title: "Other folder" } })).toThrow(unavailable);
+  expect(() => review({ guide: choice }, [{ id: "guide", reason: "existingBookmark" }])).toThrow(unavailable);
+  expect(() => review({ books: rename }, [{ id: "books", reason: "existingParent" }])).toThrow(unavailable);
+
+  // The destination names are the recipient's, while the changed values come from the incoming tree.
+  const update = { ...choice, previousUrl: "https://old.example/", url: "https://docs.example/",
+    urlConflict: false, destination: { previous: [], incoming: ["Local folder"] } };
+  const result = review({ guide: update }, [{ id: "books", reason: "existingParent" }]);
+  const view = within(result.element);
+  view.getByRole("checkbox", { name: /Guide guide/ }).click();
+  expect(result.approval()).toBeNull();
+  const [title, location] = view.getAllByRole("combobox");
+  fireEvent.change(title, { target: { value: "incoming" } });
+  fireEvent.change(location, { target: { value: "local" } });
+  expect(result.approval()).toEqual({
+    bookmarkIds: ["guide"], reviewedChanges: ["guide"],
+    conflictChoices: { guide: { title: "incoming", destination: "local" } },
+  });
+});
+
+it.each([false, true])("rejects an inconsistent incoming URL or title even without a conflict (conflict=%s)", conflict => {
+  for (const change of [
+    { previousUrl: "https://old.example/", url: "https://docs.example/other", urlConflict: conflict },
+    { previousTitle: "Draft", title: "Guide second", titleConflict: conflict },
+  ]) {
+    expect(() => createBookmarkSyncTree(tree, { selectable: true, linkChanges: { guide: { kind: "update", ...change } } }))
+      .toThrow("Browser sync preview is unavailable");
+  }
+});
+
 it("requires a visible item for every reviewed change, including folder renames", () => {
   for (const linkChanges of [
     false, [],
     { absent: { kind: "restore" } },
-    { books: { kind: "folderTitle", title: "Renamed" } },
-    { books: { kind: "folderTitle", previousTitle: "Original", title: "Renamed", urlConflict: true } },
-    { books: { kind: "folderTitle", title: "Renamed", previousTitle: "Original", destination: { previous: [], incoming: ["other"] } } },
+    { books: { kind: "folderTitle", title: "Folder books" } },
+    { books: { kind: "folderTitle", previousTitle: "Original", title: "Folder books", urlConflict: true } },
+    { books: { kind: "folderTitle", title: "Folder books", previousTitle: "Original", destination: { previous: [], incoming: ["other"] } } },
     { books: { kind: "update", destination: { previous: [], incoming: ["other"] } } },
   ]) {
     expect(() => createBookmarkSyncTree(tree, { selectable: true, restoring: true, linkChanges }))
