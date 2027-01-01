@@ -133,7 +133,7 @@ it("clears the previous profile even when cancelling its review fails and retrie
     if (kind === "state") return { ...senderState(), card: profileId };
     if (kind === "previewReceive") return {
       profileId, reviewId: "previous", peerProfileId: peer, peerFingerprint: fingerprint,
-      preview: { kind: "receive", changes: [] },
+      preview: { kind: "receive", changes: [{ field: "searchEngine", current: null, value: "bing" }] },
     };
     if (kind === "cancel") throw Error("Browser sync worker stopped");
   });
@@ -200,7 +200,11 @@ it.each([
     };
     if (request.kind === kind) return {
       profileId: source, peerFingerprint: fingerprint, peerProfileId: peer, reviewId: "attempt-" + ++attempt,
-      preview: { kind: operation, restoring: Boolean(request.snapshot), changes: [] },
+      preview: {
+        kind: operation, restoring: Boolean(request.snapshot),
+        ...(operation === "send" && { changes: [{ field: "searchEngine", value: "bing" }] }),
+        ...(operation === "receive" && { changes: [{ field: "searchEngine", current: null, value: "bing" }] }),
+      },
     };
     if (request.kind === "approve") {
       if (request.reviewId === "attempt-1") throw Error("Browser sync worker stopped");
@@ -1348,7 +1352,8 @@ it.each(["pair", "send"])("invalidates the %s approval when its source changes",
       : senderState();
     if (request.kind === (pairing ? "previewPeer" : "previewSend")) return {
       reviewId: request.card ?? request.fields.join(","), profileId: source,
-      peerFingerprint: fingerprint, peerProfileId: peer, preview: { kind },
+      peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: pairing ? { kind } : { kind, changes: request.fields.map(field => ({ field, value: null })) },
     };
     if (request.kind === "approve") return { kind, transfer: "synthetic" };
   });
@@ -1390,7 +1395,7 @@ it.each(["receiveBookmarks", "receive"])("invalidates a %s review when its trans
       reviewId: request.transfer, profileId: source, peerFingerprint: fingerprint, peerProfileId: peer,
       preview: bookmarks
         ? { kind, tree: { folders: [], bookmarks: [bookmark("entry", request.transfer, 0)] } }
-        : { kind, changes: [{ field: "userAgent", value: request.transfer }] },
+        : { kind, changes: [{ field: "userAgent", current: null, value: request.transfer }] },
     };
     if (request.kind === "cancel" && bookmarks) throw Error("Browser sync worker stopped");
     if (request.kind === "approve") return { kind };
@@ -1478,7 +1483,10 @@ it.each(["bookmark", "settings"])("distinguishes same-second %s versions and dis
       profileId, reviewId: snapshot, peerFingerprint: fingerprint, peerProfileId: peer,
       preview: bookmarks
         ? { kind: "receiveBookmarks", restoring: true, tree: { folders: [], bookmarks: [bookmark("guide", snapshot, 0)] } }
-        : { kind: "receive", restoring: true, changes: [{ field: "userAgent", value: snapshot }] },
+        : { kind: "receive", restoring: true, changes: [
+          { field: "userAgent", current: null, value: snapshot },
+          { field: "verticalTabs", current: false, value: null },
+        ] },
     };
   });
   const versions = await screen.findByRole("combobox", { name: "Local " + type + " versions" });
@@ -1565,7 +1573,7 @@ it("keeps the selected profile name distinct from translated UI labels during re
     profiles: { ...profiles, currentProfileId: target, profiles: [{ id: target, name: "Open" }, { id: peer, name: "打开" }] },
     request: async ({ kind, profileId }) => kind === "state" ? senderState() : {
       reviewId: "review", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
-      preview: { kind: "receive", changes: [] },
+      preview: { kind: "receive", changes: [{ field: "searchEngine", current: null, value: "bing" }] },
     },
     onClose: vi.fn(),
   });
