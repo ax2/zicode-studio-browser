@@ -11,6 +11,7 @@ import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { createBrowserModelAssistant } from "./browser-model-assistant.js";
 import { browserDraftPrompt } from "./browser-chat-draft.js";
 import { browserTranslationSource } from "./browser-translation.js";
+import { createBrowserQuestionExamples } from "./browser-question-examples.js";
 
 export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWriter, comparison, opensChat = false, dock) {
   let busy = false, busyCount = 0;
@@ -195,6 +196,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     }
     actions.append(draftCancelButton);
   }
+  const examples = question && createBrowserQuestionExamples(question, dock.host, localize);
   const pausedActions = [];
   const setBusy = value => {
     busyCount = Math.max(0, busyCount + (value ? 1 : -1));
@@ -203,6 +205,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     busy = next;
     if (dock) dialog.setAttribute("aria-busy", String(busy));
     if (question) question.disabled = busy;
+    examples?.update();
     if (selectionScope) selectionScope.disabled = busy;
     for (const control of dialog.querySelectorAll(".browser-image-ocr button, .browser-image-ocr select")) {
       control.disabled = busy;
@@ -261,7 +264,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   if (tables.element) dialog.append(tables.element);
   if (media.element) dialog.append(media.element);
   if (frames.element) dialog.append(frames.element);
-  if (questionLabel) dialog.append(questionLabel);
+  if (questionLabel) dialog.append(questionLabel, examples.element);
   if (modelAssistant) {
     if (!hasShortenedText) dialog.append(note);
     dialog.append(modelAssistant.element);
