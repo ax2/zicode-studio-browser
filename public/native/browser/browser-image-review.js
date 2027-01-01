@@ -1,4 +1,4 @@
-import { t } from "../studio-browser-sdk.js";
+import { t, randomId } from "../studio-browser-sdk.js";
 
 function button(label, click) {
   const element = document.createElement("button");
@@ -52,6 +52,8 @@ export function createBrowserImageReview(onSend, onDiscard) {
   const source = document.createElement("dl");
   const destination = document.createElement("p");
   const send = button("Send only this image", onSend);
+  destination.id = `browser-image-destination-${randomId()}`;
+  send.setAttribute("aria-describedby", destination.id);
   const discard = button("Discard image preview", onDiscard);
   const toolbar = document.createElement("div");
   toolbar.className = "ui-toolbar";
@@ -75,8 +77,11 @@ export function createBrowserImageReview(onSend, onDiscard) {
     controls(model, busy) {
       send.disabled = busy || !model?.supportsImages;
       discard.disabled = busy;
-      destination.textContent = model?.supportsImages
-        ? t("Image destination: {model}").replace("{model}", `${model.provider} / ${model.name || model.modelId}`)
+    },
+    refreshLanguage(recipient) {
+      image.alt = t("Image preview for AI");
+      destination.textContent = recipient
+        ? t("Image destination: {model}").replace("{model}", () => recipient)
         : t("Use a browser model that supports images.");
     },
     showResult(preview) {

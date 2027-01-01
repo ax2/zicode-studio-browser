@@ -1,5 +1,6 @@
 import { t, randomId } from "../studio-browser-sdk.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
+import { setCaptureName } from "./browser-capture-language.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
 import { browserTranslationDefault, browserTranslationLanguages, browserTranslationPrompt } from "./browser-translation.js";
@@ -37,9 +38,10 @@ export function browserModelError(reason) {
 
 export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, canUsePage = () => true, verifyPage, verifyComparison, translationSource }) {
   const element = document.createElement("section"); element.className = "ui-card browser-model-assistant";
-  element.setAttribute("aria-label", t("Browser model"));
+  setCaptureName(element, "Browser model");
   const field = document.createElement("label"), title = document.createElement("span"); label(title, "Browser model");
   const select = document.createElement("select"); select.className = "ui-select";
+  select.setAttribute("translate", "no");
   field.append(title, select);
   const hint = document.createElement("p");
   label(hint, actions.shared ? "The browser can use the Studio default or its own model." :
@@ -80,6 +82,8 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   label(compareNotice, "The reviewed tabs exceed the model input limit. Compare fewer tabs or prepare a draft.");
   compareNotice.hidden = true;
   const compareButton = verifyComparison && button("Send reviewed tabs and compare", () => void send("comparison", comparison));
+  destination.id = `browser-model-destination-${randomId()}`;
+  for (const action of [ask, summarize, translate, compareButton]) action?.setAttribute("aria-describedby", destination.id);
   let comparison;
   const compare = compareButton && {
     button: compareButton,
@@ -95,7 +99,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   };
   const imageReview = createBrowserImageReview(() => void send("image"), clearImage);
   const answer = document.createElement("textarea"); answer.className = "ui-textarea"; answer.rows = 5; answer.readOnly = true; answer.hidden = true;
-  answer.setAttribute("aria-label", t("Browser model answer"));
+  setCaptureName(answer, "Browser model answer");
   const answerModel = document.createElement("p"); answerModel.hidden = true; answerModel.setAttribute("role", "status");
   const answerSources = document.createElement("ol");
   answerSources.hidden = true;
@@ -170,35 +174,49 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     });
     noteSlot.append(clip.button, clip.panel, clip.open);
   }
+  let refreshChoices;
+  function refreshLanguage() {
+    refreshChoices?.();
+    const model = snapshot?.effectiveBrowserModel;
+    const recipient = model && name(model);
+    const message = recipient
+      ? t("Page content is sent only when you choose to send it. Destination: {model}").replace("{model}", () => recipient)
+      : snapshot ? t("The selected model is unavailable. Choose another model or configure Pi.") : "";
+    select.title = snapshot ? select.selectedOptions[0]?.textContent ?? "" : "";
+    destination.textContent = message;
+    if (compareButton) compareButton.title = message;
+    imageReview.refreshLanguage(model?.supportsImages ? recipient : undefined);
+  }
   function render(value) {
     snapshot = value;
     const inherit = document.createElement("option"); inherit.value = "";
-    const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
-    inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
+    let unavailable;
     select.replaceChildren(inherit);
     for (const model of value.models ?? []) {
       const option = document.createElement("option"); option.value = selectionKey(model); option.textContent = name(model); select.append(option);
     }
     const selected = selectionKey(value.browser);
     if (selected && ![...select.options].some(option => option.value === selected)) {
-      const unavailable = document.createElement("option"); unavailable.value = selected; unavailable.textContent = `${t("Unavailable model")} — ${value.browser.provider} / ${value.browser.modelId}`; select.append(unavailable);
+      unavailable = document.createElement("option"); unavailable.value = selected; select.append(unavailable);
     }
     select.value = selected;
-    destination.textContent = value.effectiveBrowserModel
-      ? t("Page content is sent only when you choose to send it. Destination: {model}").replace("{model}", name(value.effectiveBrowserModel))
-      : t("The selected model is unavailable. Choose another model or configure Pi.");
-    if (compareButton) compareButton.title = destination.textContent;
+    refreshChoices = () => {
+      const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
+      inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
+      if (unavailable) unavailable.textContent = `${t("Unavailable model")} — ${value.browser.provider} / ${value.browser.modelId}`;
+    };
+    refreshLanguage();
     controls();
   }
   function invalidateModelConfiguration() {
     snapshot = undefined;
-    destination.textContent = "";
-    if (compareButton) compareButton.title = "";
+    refreshLanguage();
   }
   async function load() {
     if (busy || !canStart() || !current()) return;
     const mine = ++generation; busy = true; setBusy(true, "setup"); controls(); status.textContent = t("Loading models…");
     try {
+      invalidateModelConfiguration();
       const value = await actions.load();
       if (!current() || mine !== generation) return;
       render(value); status.textContent = "";
@@ -216,6 +234,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   select.addEventListener("change", async () => {
     if (busy || !canStart() || !snapshot || !current()) return;
     const before = snapshot;
+    invalidateModelConfiguration();
     const selection = select.value ? (() => { const [provider, modelId] = JSON.parse(select.value); return { provider, modelId }; })() : null;
     busy = true; setBusy(true, "setup"); controls(); status.textContent = "";
     try {
@@ -398,7 +417,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   if (notes) element.append(noteSlot);
   controls();
   if (actions.autoLoad()) queueMicrotask(() => void load());
-  return { element, compare, controls, reviewImage, cancel: cancelRequest, dispose() {
+  return { element, compare, controls, refreshLanguage, reviewImage, cancel: cancelRequest, dispose() {
     if (disposed) return; disposed = true; generation += 1;
     question?.removeEventListener("input", controls);
     selectionScope?.removeEventListener("change", updateSendLabels);

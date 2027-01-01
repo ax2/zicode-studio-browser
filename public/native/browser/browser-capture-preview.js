@@ -237,6 +237,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       canStart: () => !busy, verifyPage: dock.verifyPage, verifyComparison: comparison?.verify,
       translationSource: dock.verifyPage && browserTranslationSource(capture),
       notes: createNoteWriter && { capture, writer: createNoteWriter } });
+    localize(modelAssistant.refreshLanguage);
   }
   compare = comparison && createBrowserCompare({ ...comparison, capture, selectionScope, setBusy, opensChat,
     isOpen, onPrepared: dismiss, direct: modelAssistant?.compare, canStart: () => !busy,
