@@ -449,6 +449,8 @@ export default {
   "Studio blocked this address. Use a public HTTP or HTTPS address.": "Studio 已拦截此地址。请使用公开的 HTTP 或 HTTPS 网址。",
   "New tab": "新标签页",
   "Search tabs": "查找标签页",
+  "Local document": "本地文档",
+  "Local PDF": "本机 PDF",
   "Search titles, groups or addresses": "搜索标题、标签组或网址",
   "Current": "当前",
   "Newest first": "最近关闭的在前",

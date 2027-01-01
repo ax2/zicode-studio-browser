@@ -5,6 +5,18 @@ import { createTabMatcher } from "./browser-tab-match.js";
 import { createTabGroupLabel, tabGroupBadge } from "./browser-tab-group-labels.js";
 import { handleTabSearchKey } from "./browser-tab-search-keys.js";
 
+// Local views use about:blank or a host-only PDF address to load content.
+// Keep the file name and type, never the transport address or document node.
+function tabForSearch(tab) {
+  if (!tab.localDocument && !tab.localPdf) return tab;
+  const fileType = tab.localPdf ? "Local PDF" : "Local document";
+  const unnamed = !tab.title || tab.title === tab.url;
+  return {
+    id: tab.id, group: tab.group, title: unnamed ? t("Untitled") : tab.title,
+    fileType, unnamed, localFileLabel: t(fileType),
+  };
+}
+
 export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, onClose, closed = false }) {
   const element = (tag, className = "", text = "") => {
     const node = document.createElement(tag);
@@ -26,6 +38,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   close.type = "button";
   close.addEventListener("click", dismiss);
   const match = createTabMatcher();
+  const localRows = [];
   let matches = [], chosen, busy = false;
 
   async function choose(id) {
@@ -48,10 +61,20 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
     }
   }
 
+  function refreshFileLabels() {
+    // Keep the original matches even if the query used the previous language's type name.
+    for (const { button, title, url, fileType, unnamed } of localRows) {
+      if (unnamed) title.textContent = t("Untitled");
+      url.textContent = t(fileType);
+      button.title = `${title.textContent}\n${url.textContent}`;
+    }
+  }
+
   function render() {
-    const tabs = getTabs();
+    const tabs = getTabs().map(tabForSearch);
     const groupLabel = createTabGroupLabel(tabs);
     matches = match(tabs, input.value, groupLabel);
+    localRows.length = 0;
     results.replaceChildren();
     const count = `${matches.length} / ${tabs.length}`;
     message.textContent = matches.length
@@ -72,7 +95,10 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
       details.append(line, url);
       const button = element("button", "ui-button ui-button--ghost browser-tab-search-result");
       button.type = "button";
-      button.title = tab.url;
+      if (tab.localFileLabel) {
+        localRows.push({ button, title, url, fileType: tab.fileType, unnamed: tab.unnamed });
+        button.title = `${tab.title}\n${address}`;
+      } else button.title = tab.url;
       if (!closed && tab.id === active) {
         button.setAttribute("aria-current", "true");
         line.append(element("span", "browser-tab-search-current", t("Current")));
@@ -86,6 +112,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   }
 
   function finish() {
+    window.removeEventListener("zicode:locale-changed", refreshFileLabels);
     resize?.disconnect?.();
     dialog.remove();
     onClose(chosen);
@@ -122,6 +149,7 @@ export function showBrowserTabSearch({ getTabs, getActive, getIcon, onSelect, on
   document.body.append(dialog);
   render();
   dialog.showModal();
+  window.addEventListener("zicode:locale-changed", refreshFileLabels);
   input.focus();
   return dialog;
 }
