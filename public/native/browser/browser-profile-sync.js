@@ -1,9 +1,13 @@
+import { createSyncDeviceReview } from "./browser-sync-device-review.js";
 import { randomId, t } from "../studio-browser-sdk.js";
-import { searchProviders } from "./browser-address.js";
+import { createSyncSettingsReview, syncSettingLabels } from "./browser-sync-settings.js";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
+import { createBookmarkTransferPicker } from "./browser-bookmark-transfer-picker.js";
 
-const labels = { userAgent: "User-Agent", searchEngine: "Search engine", verticalTabs: "Tab layout" };
 const bookmarkTransferLimit = 128;
+
+import { createBookmarkSelectionReview } from "./browser-bookmark-selection-review.js";
+
 const uncertainResult = "Could not confirm the sync result. Check the current profile before trying again.";
 const staleReviewMessage = "Browser sync changed; review the operation again";
 const approvals = {
@@ -61,26 +65,6 @@ function textField(label, value, readOnly = false, limit = 0) {
   return [wrapper, field];
 }
 
-function settingValue(field, value) {
-  if (value === null) return t("Inherited default");
-  if (field === "searchEngine") return t(searchProviders.find(([id]) => id === value)?.[1] ?? value);
-  if (field === "verticalTabs") return t(value ? "Vertical tabs" : "Horizontal tabs");
-  return value;
-}
-
-function renderChanges(changes) {
-  const list = node("dl");
-  for (const { field, current, value } of changes) {
-    list.append(node("dt", labels[field]));
-    const description = node("dd");
-    description.textContent = current === undefined
-      ? settingValue(field, value)
-      : `${settingValue(field, current)} → ${settingValue(field, value)}`;
-    list.append(description);
-  }
-  return list;
-}
-
 export function showBrowserProfileSync({ profiles, request, onRestore, onClose }) {
   const dialog = node("dialog");
   dialog.className = "browser-tab-search-dialog browser-profile-sync ui-panel";
@@ -119,7 +103,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     preview.replaceChildren();
   }
   function refreshLanguage() {
-    for (const [option, prefix] of versionLabels) option.textContent = prefix + t("entries");
+    for (const [option, label] of versionLabels) option.textContent = label();
     visibleTree?.refreshLanguage();
     review?.refreshProfile?.();
   }
@@ -143,7 +127,15 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
+  function clearVersionError() {
+    if (error.parentNode !== content) return;
+    error.textContent = "";
+    delete error.dataset.i18nText;
+    close.before(error);
+  }
+
   function discardOnEdit(kind) {
+    if (kind === "previewBookmarkHistory") clearVersionError();
     if (review?.kind !== kind) return;
     // Invalidate locally before awaiting the host. Keep the field editable during cancellation.
     void discard().catch(() => {});
@@ -152,6 +144,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
   async function run(task) {
     if (busy || !dialog.open) return;
     busy = content.inert = preview.inert = target.disabled = close.disabled = true;
+    clearVersionError();
     status.textContent = error.textContent = "";
     try {
       await task();
@@ -162,20 +155,9 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       if (dialog.open && nextConfirmation) status.textContent = t(nextConfirmation);
       nextConfirmation = undefined;
       if (dialog.open && nextFocus?.isConnected) nextFocus.focus();
+      if (dialog.open && error.parentNode === content) error.scrollIntoView?.({ block: "nearest" });
       nextFocus = undefined;
     }
-  }
-
-  function checkDevice(fingerprint, operation) {
-    const text = node("label", operation === "revoke"
-      ? "I reviewed the displayed fingerprint and want to revoke this pairing on this device."
-      : "I verified this complete fingerprint with the other device.");
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    text.prepend(input);
-    const code = node("code");
-    code.textContent = fingerprint;
-    return { input, text, code };
   }
 
   function requireFreshBookmarkSelection(chooser, cause) {
@@ -207,7 +189,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     }
   }
 
-  async function reviewOperation(kind, args, retryButton) {
+  async function reviewOperation(kind, args, retryButton, versionCount) {
     // Keep the sender choices visible until the Host returns a valid preview.
     const bookmarkSend = kind === "previewBookmarkSend";
     const expectedRows = bookmarkSend && visibleTree.transferRows(args.bookmarkIds);
@@ -229,18 +211,25 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       return;
     }
     const { peerFingerprint, peerProfileId, preview: details, reviewId } = result;
-    // Build the entire tree before exposing a confirmation or replacing the sender's choices.
     const receivingBookmarks = details?.kind === "receiveBookmarks";
     let bookmarkTree;
+    let settings;
     try {
       if (!matchesPreview(kind, details) || typeof peerFingerprint !== "string" || !peerFingerprint.trim()) {
         throw new Error("Browser sync preview is unavailable");
       }
+      if (details.kind === "send" || details.kind === "receive") {
+        settings = createSyncSettingsReview(details, { fields: args?.fields, versionCount }, node);
+      }
       if (receivingBookmarks || bookmarkSend) {
+        // The stored count covers the whole tree, including empty folders and excluded entries.
+        if (kind === "previewBookmarkHistory" && details.tree?.folders?.length + details.tree?.bookmarks?.length !== versionCount) {
+          throw new Error("This bookmark version is unavailable. Review another version.");
+        }
         bookmarkTree = createBookmarkSyncTree(details.tree, receivingBookmarks ? {
           selectable: true, restoring: details.restoring, selectionExclusions: details.selectionExclusions,
           linkChanges: details.linkChanges, onSelection: () => updateApproval(),
-        } : {});
+        } : { catalogLabels: visibleTree.labels });
         if (bookmarkSend && JSON.stringify(bookmarkTree.transferRows()) !== JSON.stringify(expectedRows)) {
           throw new Error("Browser sync preview is unavailable");
         }
@@ -248,26 +237,29 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     } catch (cause) {
       nextFocus = retryButton;
       try { await request({ kind: "cancel", reviewId }); } catch { /* Keep the original preview error. */ }
+      if (current() && kind === "previewBookmarkHistory") {
+        retryButton.after(error);
+        error.dataset.i18nText = cause.message;
+      }
       throw cause;
     }
     if (bookmarkSend) clearPreview();
     visibleTree = bookmarkTree;
     const pending = { kind, reviewId };
     review = pending;
-    const peer = checkDevice(peerFingerprint, details.kind);
+    const peer = createSyncDeviceReview({ peerProfileId, peerFingerprint, kind: details.kind }, node, button);
     const bookmarkSelection = receivingBookmarks ? bookmarkTree : undefined;
     const keepVersion = document.createElement("input");
     keepVersion.type = "checkbox";
-    const information = node("p");
-    const profile = node("code");
-    profile.textContent = peerProfileId;
-    information.append(node("span", "Other device's browser profile"), " ", profile);
+    const information = node("span");
+    information.append(node("span", "Other device's browser profile"), " ");
     const selected = node("p");
     pending.refreshProfile = () => {
       selected.textContent = t("Selected profile") + " · " + target.selectedOptions[0].textContent;
+      pending.selectionReview?.refreshLanguage();
     };
     pending.refreshProfile();
-    const hasChanges = Object.keys(details.linkChanges ?? {}).length > 0;
+    const hasChanges = receivingBookmarks && Object.keys(details.linkChanges ?? {}).length > 0;
     const actionTitle = details.restoring
       ? (details.kind === "receive" ? "Restore reviewed settings" : "Restore selected bookmarks")
       : hasChanges ? "Approve selected bookmark changes" : approvals[details.kind];
@@ -299,14 +291,17 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         }
       });
     }, true);
-    const cancel = button("Cancel", () => void run(discard));
+    const cancel = button("Cancel", () => void run(() => {
+      nextFocus = retryButton;
+      return discard();
+    }));
     const updateApproval = () => {
       approve.disabled = !peer.input.checked || Boolean(bookmarkSelection && !bookmarkSelection.approval()?.bookmarkIds.length);
     };
     updateApproval();
     peer.input.onchange = updateApproval;
     preview.append(node("h3", actionTitle), selected, information, peer.code);
-    if (details.changes) preview.append(renderChanges(details.changes));
+    if (settings) preview.append(settings);
     if (details.kind === "receive") {
       if (details.restoring) {
         preview.append(node("p", "Restore only the settings shown here and save a new local version. Pairing will stay unchanged."));
@@ -323,6 +318,8 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         : hasChanges
         ? "Select entries to add or restore. Review the arrows and choose a version for each conflict."
         : "Selected entries will be added to this window's bookmarks."), bookmarkSelection.element);
+      pending.selectionReview = createBookmarkSelectionReview(bookmarkSelection, approve, details.restoring);
+      preview.append(pending.selectionReview.element);
       if (details.restoring) {
         preview.append(node("p", "Restoring saves a new local version. Other bookmarks and pairing stay unchanged."));
       } else {
@@ -341,8 +338,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     const actions = node("div");
     actions.className = "ui-toolbar";
     actions.append(cancel, approve);
-    preview.append(peer.text, actions);
-    nextFocus = peer.input;
+    nextFocus = peer.appendConfirmation(preview, actions, bookmarkTree);
   }
 
   async function showBookmarkCatalog(chooser) {
@@ -365,15 +361,23 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       if (over) total.append(" · ", limitHint);
       reviewBookmarks.disabled = !count || over;
     }
-    const choose = createBookmarkSyncTree(tree, { selectable: true, onSelection: updateCount });
+    const choose = createBookmarkTransferPicker(tree, updateCount);
     visibleTree = choose;
-    const reviewBookmarks = button("Review bookmarks to send", () => void run(() => reviewOperation("previewBookmarkSend", {
-      expectedRevision, bookmarkIds: choose.selection(),
-    }, chooser)));
+    const reviewBookmarks = button("Review bookmarks to send", () => void run(() => {
+      nextFocus = reviewBookmarks;
+      return reviewOperation("previewBookmarkSend", { expectedRevision, bookmarkIds: choose.selection() }, chooser);
+    }), true);
     reviewBookmarks.setAttribute("aria-describedby", total.id);
+    const cancel = button("Cancel", () => void run(() => {
+      nextFocus = chooser;
+      return discard();
+    }));
+    nextFocus = choose.search ?? cancel;
     updateCount([]);
-    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element, total,
-      button("Cancel", () => void run(discard)), reviewBookmarks);
+    const actions = node("div");
+    actions.className = "ui-toolbar browser-bookmark-transfer-actions";
+    actions.append(cancel, reviewBookmarks);
+    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element, total, actions);
   }
 
   async function reviewRecovery(retryButton) {
@@ -494,7 +498,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
     paired.textContent = state.peerFingerprint;
     const scope = node("fieldset");
     scope.append(node("legend", "Settings to transfer"));
-    const fields = Object.entries(labels).map(([field, label]) => {
+    const fields = Object.entries(syncSettingLabels).map(([field, label]) => {
       const wrapper = node("label", label);
       const control = document.createElement("input");
       control.type = "checkbox";
@@ -523,6 +527,7 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       const available = historyItems.filter(item =>
         typeof item?.id === "string" && item.id.trim() && !duplicates.has(item.id) &&
         Number.isSafeInteger(item.count) && item.count >= 0 &&
+        (kind !== "previewBookmarkHistory" || (item.count > 0 && item.count <= bookmarkTransferLimit)) &&
         Number.isSafeInteger(item.created) && Number.isFinite(new Date(item.created * 1000).getTime()));
       if (available.length !== items.length || !Array.isArray(items)) {
         content.append(node("p", kind === "previewBookmarkHistory"
@@ -537,13 +542,19 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
         // Same-second saves can have the same count. Keep the host's order across locale changes.
         const number = available.length > 1 ? "#" + (index + 1) + " · " : "";
         const prefix = number + new Date(created * 1000).toLocaleString() + " · " + count + " ";
-        const option = new Option(prefix + t("entries"), id);
-        versionLabels.set(option, prefix);
+        const versionLabel = () => prefix + t(count === 1 ? "entry" : "entries");
+        const option = new Option(versionLabel(), id);
+        versionLabels.set(option, versionLabel);
         versions.add(option);
       }
       versions.onchange = () => discardOnEdit(kind);
       history.append(versions);
-      content.append(history, reviewButton(action, kind, () => ({ snapshot: versions.value })));
+      const restore = button(action, () => void run(() => {
+        const version = available[versions.selectedIndex];
+        if (!version || version.id !== versions.value) throw new Error("Browser sync preview is unavailable");
+        return reviewOperation(kind, { snapshot: version.id }, restore, version.count);
+      }));
+      content.append(history, restore);
     }
     content.append(peer, paired, scope, send);
     appendVersions(state.settingHistory, "Local settings versions", "Preview settings version", "previewSettingHistory");

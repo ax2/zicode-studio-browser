@@ -11,7 +11,7 @@ export function createTabMatcher() {
     for (const [index, tab] of tabs.entries()) {
       const url = tab.url ?? "";
       if (!addresses.has(url)) addresses.set(url, readableAddress(url));
-      const address = addresses.get(url);
+      const address = tab.localFileLabel ?? addresses.get(url);
       if (words.length) {
         const text = normalize([groupLabel(tab.group), tab.title, url, address === url ? "" : address].join(" "));
         if (!words.every(word => text.includes(word))) continue;

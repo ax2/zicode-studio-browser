@@ -115,6 +115,41 @@ it("applies shortcuts to the active sample only and restores its scale if saving
   expect(network).not.toHaveBeenCalled();
 });
 
+it("invalidates a reviewed comparison if a background source closes while the assistant is collapsed", async () => {
+  const page = await start(false);
+  await app.openSource(reading, () => true);
+  page.getByRole("button", { name: "Read page" }).click();
+  (await page.findByRole("button", { name: "Compare open tabs" })).click();
+  const group = page.getByRole("group", { name: "Compare open tabs" });
+  const panel = within(group);
+  panel.getByRole("checkbox", { name: /docs\.example/ }).click();
+  panel.getByRole("button", { name: "Read selected tabs" }).click();
+  const prepare = panel.getByRole("button", { name: "Prepare comparison draft" });
+  await waitFor(() => expect(prepare.disabled).toBe(false));
+  const reviewed = group.querySelectorAll("details");
+  expect(reviewed).toHaveLength(2);
+  reviewed[1].open = true;
+  reviewed[1].querySelector("summary").focus();
+  const fold = page.getByRole("button", { name: "Collapse assistant" });
+  const expand = () => page.getByRole("button", { name: "Expand browser assistant" }).click();
+  fold.click();
+  prepare.click();
+  expand();
+  expect(prepare.disabled).toBe(false);
+  expect(reviewed[1].open).toBe(true);
+  expect(document.activeElement).toBe(reviewed[1].querySelector("summary"));
+  fold.click();
+  page.getByRole("tab", { name: "docs.example" }).parentElement.querySelector(".browser-tab-close").click();
+  await app.finishWindowWrites();
+  expand();
+  expect(prepare.disabled).toBe(true);
+  expect(reviewed[1].isConnected).toBe(false);
+  expect(group.textContent).toContain("A selected tab changed");
+  expect(page.getByRole("complementary").contains(document.activeElement)).toBe(true);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(network).not.toHaveBeenCalled();
+});
+
 it("compares two local samples in the real sidebar, then clears the read-only draft", async () => {
   const page = await start(false);
   await app.openSource(reading, () => true);
@@ -148,6 +183,30 @@ it("compares two local samples in the real sidebar, then clears the read-only dr
   const clip = within(page.getByRole("group", { name: "Save to Notes" }));
   await waitFor(() => expect(clip.getByRole("status").textContent).toMatch(/destination changed/));
   expect(clip.getByRole("button", { name: "Save page to notebook" }).disabled).toBe(true);
+  expect(network).not.toHaveBeenCalled();
+  expect(report).not.toHaveBeenCalled();
+});
+
+it("keeps a question example editable until the selected passage is explicitly previewed", async () => {
+  const page = await start(false);
+  page.getByRole("button", { name: "Select first sentence" }).click();
+  page.getByRole("button", { name: "Read page" }).click();
+  const scope = await page.findByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  scope.click();
+  const input = page.getByRole("textbox", { name: "Question about this page" });
+  page.getByRole("button", { name: "Extract facts" }).click();
+  expect(document.activeElement).toBe(input);
+  expect(document.querySelector("dialog[open]")).toBeNull();
+  expect(input.value).toContain("units");
+  const edited = `${input.value} Include the guide count.`;
+  fireEvent.input(input, { target: { value: edited } });
+  page.getByRole("button", { name: "Prepare chat draft" }).click();
+  const draft = await within(document.body).findByRole("textbox", { name: "Draft content" });
+  expect(draft.value).toContain(edited);
+  const source = JSON.parse(draft.value.slice(draft.value.indexOf("{")));
+  expect(source).toMatchObject({ selectionOnly: true, url: docs, selection: expect.stringContaining("12 guides") });
+  expect(source).not.toHaveProperty("text");
+  expect(draft.value).not.toContain("All examples run offline.");
   expect(network).not.toHaveBeenCalled();
   expect(report).not.toHaveBeenCalled();
 });

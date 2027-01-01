@@ -1,5 +1,6 @@
 import { t } from "../studio-browser-sdk.js";
 import { createReaderLink } from "./browser-reader-link.js";
+import { createReaderFind } from "./browser-reader-find.js";
 
 const textElement = (tag, text) => {
   const node = document.createElement(tag);
@@ -33,7 +34,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     control.dataset.i18nTitle = label;
     control.title = t(label);
     labelControl(control, label);
-    control.addEventListener("click", action);
+    if (action) control.addEventListener("click", action);
     return control;
   };
   let size = position.size ?? 1;
@@ -57,6 +58,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     size = next;
     paintSize();
     restoreReadingAnchor(anchor);
+    find.reflow();
     rememberReflowPosition();
   }
   function readingAnchor() {
@@ -140,7 +142,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     return { block, offset, height, range, lineOffset };
   }
   paintSize();
-  controls.append(back, smaller, larger, close);
+  const findToggle = button("Find in article", "");
+  findToggle.classList.add("browser-reader-find-toggle");
+  findToggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></svg>';
+  controls.append(back, smaller, larger, findToggle, close);
   header.append(readerLabel("span", "Reading mode"), controls);
   const scroll = document.createElement("div");
   scroll.className = "browser-reader-scroll";
@@ -168,11 +173,11 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     return control && control.title === saved.href && control.textContent === saved.text;
   }
   function snapshot(index) {
-    rememberBeforeClose();
     // A new reader will render fresh controls. Keep only data for the current document.
     return {
       scrollTop, size, width: observedWidth, anchor: storedReflowAnchor(),
-      source: page.url, link: linkPosition(index), trail: positions.slice(),
+      source: page.url, trail: positions.slice(),
+      ...(index !== undefined && { link: linkPosition(index) }),
     };
   }
   function returnToReadingPosition() {
@@ -196,25 +201,32 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     rememberReflowPosition();
   }
   function localTarget(destination) {
-    if (!destination.hash) return;
-    const sourceUrl = new URL(page.url);
-    const fragment = decodeURIComponent(destination.hash.slice(1));
+    // URL.hash is empty both for a bare URL and for an explicit trailing "#".
+    const marker = destination.href.indexOf("#");
+    if (marker < 0) return;
+    let sourceUrl;
+    try { sourceUrl = new URL(page.url); } catch { return; }
     sourceUrl.hash = "";
-    const targetUrl = new URL(destination.href);
-    targetUrl.hash = "";
-    if (sourceUrl.href === targetUrl.href) return targets.get(fragment);
+    if (sourceUrl.href !== destination.href.slice(0, marker)) return;
+    const raw = destination.href.slice(marker + 1);
+    if (!raw) return article.firstElementChild;
+    // A literal percent sign can belong to the chapter id, even in a malformed escape.
+    if (targets.has(raw)) return targets.get(raw);
+    let decoded;
+    try { decoded = decodeURIComponent(raw); } catch { return; }
+    return targets.get(decoded) ?? (decoded.toLowerCase() === "top" ? article.firstElementChild : undefined);
   }
   async function openLink(control, destination, index) {
     if (openingLink) return;
     message.hidden = true;
-    let target;
-    try { target = localTarget(destination); } catch { /* Keep malformed fragments in normal browser navigation. */ }
+    const target = localTarget(destination);
     if (target) {
       positions.push(linkPosition(index));
       back.hidden = false;
       target.tabIndex = -1;
       target.focus({ preventScroll: true });
-      scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+      if (target === article.firstElementChild) scroll.scrollTop = 0;
+      else scroll.scrollTop += target.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
       rememberReflowPosition();
       return;
     }
@@ -222,6 +234,7 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     openingLink = true;
     control.setAttribute("aria-disabled", "true");
     try {
+      rememberBeforeClose();
       departure = snapshot(index);
       await onOpenLink(destination.href, departure);
     } catch {
@@ -279,7 +292,10 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   if (page.truncated) article.append(readerLabel("p", "Page content was shortened"));
   const readingBlocks = Array.from(article.querySelectorAll(":scope > :not(ol, ul), :scope > :is(ol, ul) > li"));
   scroll.append(article);
-  dialog.append(header, message, scroll);
+  const find = createReaderFind({ dialog, scroll, toggle: findToggle,
+    blocks: readingBlocks.filter(block => block !== source && !block.hasAttribute("data-i18n-text")),
+  });
+  dialog.append(header, message, find.element, scroll);
   const rememberPosition = () => { scrollTop = scroll.scrollTop; };
   let observedWidth, reflowAnchor;
   function rememberReflowPosition() {
@@ -288,14 +304,18 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
     reflowAnchor = scrollTop ? reflowReadingAnchor() : undefined;
   }
   scroll.addEventListener("scroll", () => {
+    if (scroll.clientWidth === observedWidth) find.onScroll();
     // Keep the pre-reflow anchor even if the width change itself fires a scroll event.
     if (scroll.scrollTop !== scrollTop && scroll.clientWidth === observedWidth) rememberReflowPosition();
   });
   const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
     const width = scroll.clientWidth;
-    if (!width || width === observedWidth) return;
-    observedWidth = width;
-    restoreReadingAnchor(reflowAnchor);
+    if (!width) return;
+    if (width !== observedWidth) {
+      observedWidth = width;
+      restoreReadingAnchor(reflowAnchor);
+    }
+    find.reflow();
     rememberPosition();
   }) : undefined;
   function rememberBeforeClose() {
@@ -305,11 +325,12 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   // Capture before native Escape closes the dialog and the scroll box no longer has layout.
   dialog.addEventListener("cancel", rememberBeforeClose);
   function finishClose() {
+    find.clear();
     if (!dialog.isConnected) return;
     observer?.disconnect();
-    const anchor = storedReflowAnchor();
+    const position = snapshot();
     dialog.remove();
-    onClose({ scrollTop, size, width: observedWidth, anchor });
+    onClose(position);
   }
   function closeReader() {
     if (dialog.open) {
@@ -333,9 +354,13 @@ export function showBrowserReader(page, onClose, position = {}, onOpenLink) {
   } else {
     rememberReflowPosition();
   }
-  if (position.source === page.url && position.link && sameLink(position.link)) {
-    if (position.trail?.every(sameLink)) positions = position.trail.slice();
-    restoreLink(position.link);
+  if (position.source === page.url && (!position.link || sameLink(position.link))) {
+    if (position.trail?.every(saved => sameLink(saved) && localTarget(new URL(saved.href)))) {
+      positions = position.trail.slice();
+      back.hidden = !positions.length;
+    }
+    // Only a return from another page should move focus away from the reading region.
+    if (position.link) restoreLink(position.link);
   }
   observer?.observe(scroll);
   return { close: closeReader };

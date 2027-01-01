@@ -118,7 +118,7 @@ export function createBrowserCompare({
     read.disabled = blocked || count < 1;
     draft.disabled = blocked || !reviewed;
     review?.setDisabled(blocked);
-    direct?.setSources(reviewed);
+    direct?.setSources(reviewed, getTabs);
     cancel.hidden = !pending;
     cancel.classList.toggle("hidden", cancel.hidden);
     for (const { input } of inputs) input.disabled = blocked || (!input.checked && count >= maxPeers);

@@ -1,15 +1,18 @@
 import { t } from "../studio-browser-sdk.js";
 import { createBrowserCompare } from "./browser-compare.js";
 import { setCaptureLabel as setLabel } from "./browser-capture-status.js";
-import { refreshSelectionHeading, setCaptureName } from "./browser-capture-language.js";
+import { setCaptureName } from "./browser-capture-language.js";
+import { createBrowserCaptureScope } from "./browser-capture-scope.js";
 import { createBrowserCaptureMedia, hasImageLocator } from "./browser-capture-media.js";
 import { createBrowserCaptureFrames } from "./browser-capture-frames.js";
 import { createBrowserCaptureLinks } from "./browser-capture-links.js";
 import { createBrowserCaptureTables } from "./browser-capture-tables.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
+import { createAssistantCollapse, setAssistantTrigger } from "./browser-assistant-collapse.js";
 import { createBrowserModelAssistant } from "./browser-model-assistant.js";
-import { browserDraftPrompt } from "./browser-chat-draft.js";
+import { browserPageRequest } from "./browser-chat-draft.js";
 import { browserTranslationSource } from "./browser-translation.js";
+import { createBrowserQuestionExamples } from "./browser-question-examples.js";
 
 export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWriter, comparison, opensChat = false, dock) {
   let busy = false, busyCount = 0;
@@ -22,14 +25,14 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     update();
     refreshers.push(update);
   }
-  const isOpen = () => dialog.isConnected && (Boolean(dock) || dialog.open);
+  const isOpen = () => dialog.isConnected && (dock ? !dock.host.hidden : dialog.open);
   const dismiss = (restoreFocus = false) => {
     modelAssistant?.dispose();
     if (!dock) { dialog.close(); return; }
     if (dialog.parentNode !== dock.host) return;
     dialog.remove();
     dock.host.hidden = true;
-    dock.trigger.setAttribute("aria-expanded", "false");
+    setAssistantTrigger(dock.trigger, "closed");
     if (restoreFocus) dock.trigger.focus({ preventScroll: true });
     onClose();
   };
@@ -44,10 +47,8 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   const timeLabel = document.createElement("span");
   setLabel(timeLabel, "Captured at");
   time.append(timeLabel, ` · ${capture.capturedAt}`);
-  const text = document.createElement("textarea"); text.className = "ui-textarea browser-capture-text"; text.readOnly = true;
-  setCaptureName(text, "Page content");
-  const pagePreview = () => `${capture.page.selection ? `${t("Selected text")}\n${capture.page.selection}\n\n` : ""}${capture.page.text}`;
-  text.value = pagePreview();
+  const scope = createBrowserCaptureScope(capture.page, prepareDraft || dock?.modelActions, dock?.questionDraft);
+  const { text, choice: selectionScope, canUsePage } = scope;
   const recognizeImage = dock?.recognizeImage && (async (image, frame, language) => {
     if (busy || !isOpen()) return;
     setBusy(true);
@@ -72,22 +73,6 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       ...(imageText.length ? { imageText } : {}),
     };
   };
-  let selectionScope, selectionLabel;
-  if (capture.page.selection?.trim() && (prepareDraft || dock?.modelActions)) {
-    selectionScope = document.createElement("input"); selectionScope.type = "checkbox";
-    selectionLabel = document.createElement("label");
-    selectionLabel.className = "ui-toolbar browser-capture-prepare";
-    const scopeText = document.createElement("span");
-    setLabel(scopeText, "Use only selected text for AI and Chat drafts");
-    selectionLabel.append(selectionScope, scopeText);
-    selectionScope.addEventListener("change", () => {
-      const name = selectionScope.checked ? "Selected text" : "Page content";
-      setCaptureName(text, name);
-      text.value = selectionScope.checked ? capture.page.selection : pagePreview();
-      text.setSelectionRange(0, 0);
-      text.scrollTop = 0;
-    });
-  }
   const aiAttachments = () => selectionScope?.checked ? { selectionOnly: true } : attachments();
   const note = document.createElement("p");
   const notices = [];
@@ -105,6 +90,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     setLabel(label, key);
     if (selectionScope && (key === "Page content was shortened" ||
         key === "Page questions and summaries include the selected attachments.")) {
+      label.hidden = selectionScope.checked;
       selectionScope.addEventListener("change", () => { label.hidden = selectionScope.checked; });
     }
     if (note.childNodes.length) note.append(" ");
@@ -133,10 +119,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   if (dock && prepareDraft) {
     questionLabel = document.createElement("label"); questionLabel.className = "browser-capture-question";
     question = document.createElement("textarea"); question.className = "ui-textarea"; question.rows = 2; question.maxLength = 5000;
-    if (dock.questionDraft) {
-      question.value = dock.questionDraft.value;
-      question.addEventListener("input", () => dock.questionDraft.remember(question.value));
-    }
+    scope.bindQuestion(question);
     const label = document.createElement("span");
     setLabel(label, "Question about this page");
     questionLabel.append(label, question);
@@ -171,7 +154,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     };
     draftCancelButton.addEventListener("click", () => cancelDraft());
     const stageDraft = async (trigger, intent) => {
-      if (busy || !isOpen()) return;
+      if (busy || !isOpen() || !canUsePage()) return;
       const material = { ...aiAttachments(), ...intent };
       const choices = dialog.querySelectorAll('input[type="checkbox"]:not(:disabled)');
       const job = { trigger, choices };
@@ -208,24 +191,35 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
       summarize.setAttribute("data-i18n-title", help);
       summarize.addEventListener("click", () => void stageDraft(summarize, { summarize: true }));
       actions.append(summarize);
+      const updateDraftButtons = () => { prepare.disabled = summarize.disabled = busy || !canUsePage(); };
+      selectionScope?.addEventListener("change", updateDraftButtons);
+      updateDraftButtons();
     }
     actions.append(draftCancelButton);
   }
+  const examples = question && createBrowserQuestionExamples(question, dock.host, localize);
   const pausedActions = [];
-  const setBusy = value => {
-    busyCount = Math.max(0, busyCount + (value ? 1 : -1));
+  const collapse = dock?.canResume ? createAssistantCollapse(dialog, dock) : null;
+  let setupCount = 0;
+  const setBusy = (value, operation) => {
+    // Model preferences and notebook lists can load alongside drafts without locking the editor.
+    const delta = value ? 1 : -1;
+    if (operation === "setup") setupCount += delta;
+    else busyCount = Math.max(0, busyCount + delta);
+    if (collapse) collapse.disabled = setupCount > 0 || busyCount > 0;
     const next = busyCount > 0;
     if (next === busy) return;
     busy = next;
     if (dock) dialog.setAttribute("aria-busy", String(busy));
     if (question) question.disabled = busy;
+    examples?.update();
     if (selectionScope) selectionScope.disabled = busy;
     for (const control of dialog.querySelectorAll(".browser-image-ocr button, .browser-image-ocr select")) {
       control.disabled = busy;
     }
     if (busy) {
       for (const button of actions.querySelectorAll("button:not(:disabled)")) {
-        if (button === draftCancelButton) continue;
+        if (button === draftCancelButton || button === collapse) continue;
         button.disabled = true;
         pausedActions.push(button);
       }
@@ -237,12 +231,13 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     compare?.update?.();
   };
   if (dock?.modelActions) {
-    modelAssistant = createBrowserModelAssistant({ actions: dock.modelActions, question, selectionScope,
-      prompt: summarize => browserDraftPrompt(capture, { ...aiAttachments(), question: question?.value, summarize }),
-      isCurrent: isOpen, setBusy, artifacts: dock.analysisArtifacts,
+    modelAssistant = createBrowserModelAssistant({ actions: dock.modelActions, question, selectionScope, canUsePage,
+      prompt: summarize => browserPageRequest(capture, { ...aiAttachments(), question: question?.value, summarize }),
+      isCurrent: isOpen, setBusy, page: capture.page, artifacts: dock.analysisArtifacts,
       canStart: () => !busy, verifyPage: dock.verifyPage, verifyComparison: comparison?.verify,
       translationSource: dock.verifyPage && browserTranslationSource(capture),
       notes: createNoteWriter && { capture, writer: createNoteWriter } });
+    localize(modelAssistant.refreshLanguage);
   }
   compare = comparison && createBrowserCompare({ ...comparison, capture, selectionScope, setBusy, opensChat,
     isOpen, onPrepared: dismiss, direct: modelAssistant?.compare, canStart: () => !busy,
@@ -267,17 +262,18 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     compare.button.addEventListener("click", () => { if (!compare.panel.hidden) clip.panel.hidden = true; });
     clip.button.addEventListener("click", compare.collapse);
   }
+  if (collapse) actions.append(collapse);
   actions.append(close);
   dialog.append(title, source);
   if (dock) dialog.append(time);
   if (hasShortenedText) dialog.append(note);
   dialog.append(text);
-  if (selectionLabel) dialog.append(selectionLabel);
+  if (scope.label) dialog.append(scope.label);
   if (links.element) dialog.append(links.element);
   if (tables.element) dialog.append(tables.element);
   if (media.element) dialog.append(media.element);
   if (frames.element) dialog.append(frames.element);
-  if (questionLabel) dialog.append(questionLabel);
+  if (questionLabel) dialog.append(questionLabel, examples.element);
   if (modelAssistant) {
     if (!hasShortenedText) dialog.append(note);
     dialog.append(modelAssistant.element);
@@ -290,7 +286,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   if (clip) dialog.append(clip.panel, clip.open);
   if (compare) dialog.append(compare.panel);
   function refreshLanguage() {
-    if (capture.page.selection && !selectionScope?.checked) refreshSelectionHeading(text);
+    scope.refreshLanguage();
     for (const update of refreshers) update();
   }
   if (dock) {
@@ -310,14 +306,15 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
     for (const previous of dock.host.children) previous.disposeBrowserModel?.();
     dock.host.replaceChildren(dialog);
     dock.host.hidden = false;
-    dock.trigger.setAttribute("aria-expanded", "true");
+    setAssistantTrigger(dock.trigger, "open");
   } else {
     document.body.append(dialog);
     dialog.showModal();
     window.addEventListener("zicode:locale-changed", refreshLanguage);
     dialog.addEventListener("close", () => window.removeEventListener("zicode:locale-changed", refreshLanguage), { once: true });
   }
-  (question ?? close).focus();
+  if (canUsePage()) (question ?? close).focus();
+  else selectionScope.focus();
   text.setSelectionRange(0, 0); text.scrollTop = 0;
   return dialog;
 }

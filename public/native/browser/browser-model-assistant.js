@@ -1,8 +1,15 @@
+import { appendAnswerAttachments } from "./browser-analysis-attachments.js";
 import { t, randomId } from "../studio-browser-sdk.js";
+import { analysisLimitLabels, analysisTextLimits } from "./browser-analysis-source.js";
 import { createBrowserImageReview, sameReviewedImage } from "./browser-image-review.js";
+import { setCaptureName } from "./browser-capture-language.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
+import { comparisonAnswerRow, comparisonAnswerSnapshot, watchComparisonAnswer } from "./browser-comparison-answer.js";
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
+import { createAnswerContext } from "./browser-answer-context.js";
 import { browserTranslationDefault, browserTranslationLanguages, browserTranslationPrompt } from "./browser-translation.js";
+import { browserArtifactSaveMessage } from "./browser-analysis-artifact.js";
+import { setCaptureLabel } from "./browser-capture-status.js";
 
 const label = (element, value) => { element.dataset.i18nText = value; element.textContent = t(value); };
 function button(value, listener) {
@@ -10,12 +17,13 @@ function button(value, listener) {
   element.className = "ui-button ui-button--secondary ui-button--sm"; label(element, value);
   element.addEventListener("click", listener); return element;
 }
-const name = model => `${model.provider} / ${model.name || model.modelId}`;
+const name = model => model.provider === "app-local" ? `${model.name} / ${model.modelId}` : model.alias ? `${model.alias} · ${model.provider} / ${model.modelId}` : `${model.provider} / ${model.name || model.modelId}`;
 const selectionKey = selection => selection ? JSON.stringify([selection.provider, selection.modelId]) : "";
 const modelErrorCode = reason => reason?.code === "browser_model_context_changed" ? reason.code :
   reason instanceof Error ? reason.message : String(reason ?? "");
 const maxBrowserModelPromptBytes = 256 * 1024; // Pi's browser_model_request limit.
-const promptFits = prompt => new TextEncoder().encode(prompt).byteLength <= maxBrowserModelPromptBytes;
+// SDK 1.1.1 compares the complete prompt's UTF-16 length in askDesktop and localCompletion.
+const standaloneLimit = model => model.provider === "app-local" ? 65_536 : 4_000;
 const staleModelErrors = new Set(["browser_model_context_changed", "module_model_config_changed", "module_model_selection_unavailable"]);
 
 export function browserModelError(reason) {
@@ -35,11 +43,12 @@ export function browserModelError(reason) {
   return t("Could not load Pi models. Check model settings and retry.");
 }
 
-export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, isCurrent, setBusy, artifacts, notes, canStart = () => true, verifyPage, verifyComparison, translationSource }) {
+export function createBrowserModelAssistant({ actions, question, selectionScope, prompt, page, isCurrent, setBusy, artifacts, notes, canStart = () => true, canUsePage = () => true, verifyPage, verifyComparison, translationSource }) {
   const element = document.createElement("section"); element.className = "ui-card browser-model-assistant";
-  element.setAttribute("aria-label", t("Browser model"));
+  setCaptureName(element, "Browser model");
   const field = document.createElement("label"), title = document.createElement("span"); label(title, "Browser model");
   const select = document.createElement("select"); select.className = "ui-select";
+  select.setAttribute("translate", "no");
   field.append(title, select);
   const hint = document.createElement("p");
   label(hint, actions.shared ? "The browser can use the Studio default or its own model." :
@@ -55,7 +64,9 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     label(ask, selectionScope.checked ? "Send selection and ask" : "Send page and ask");
     label(summarize, selectionScope.checked ? "Send selection and summarize" : "Send page and summarize");
   }
+  if (selectionScope) updateSendLabels();
   selectionScope?.addEventListener("change", updateSendLabels);
+  selectionScope?.addEventListener("change", controls);
   const cancel = button("Cancel model request", cancelRequest);
   const translation = translationSource && document.createElement("div");
   const language = translation && document.createElement("select");
@@ -73,38 +84,51 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     translation.className = "ui-toolbar browser-capture-prepare browser-translation-actions";
     translation.append(field, translate);
   }
+  function promptFits(prompt) {
+    if (!actions.shared) return new TextEncoder().encode(prompt).byteLength <= maxBrowserModelPromptBytes;
+    const model = snapshot?.effectiveBrowserModel;
+    return !model || prompt.length <= standaloneLimit(model);
+  }
   const compareNotice = document.createElement("p");
   compareNotice.setAttribute("role", "status");
   label(compareNotice, "The reviewed tabs exceed the model input limit. Compare fewer tabs or prepare a draft.");
   compareNotice.hidden = true;
   const compareButton = verifyComparison && button("Send reviewed tabs and compare", () => void send("comparison", comparison));
+  destination.id = `browser-model-destination-${randomId()}`;
+  for (const action of [ask, summarize, translate, compareButton]) action?.setAttribute("aria-describedby", destination.id);
   let comparison;
   const compare = compareButton && {
     button: compareButton,
     notice: compareNotice,
-    setSources(sources) {
+    setSources(sources, getTabs) {
       if (comparison?.sources === sources || (!comparison && !sources)) return;
       const prompt = sources && browserComparisonPrompt(sources);
       const exceedsLimit = Boolean(prompt && !promptFits(prompt));
-      comparison = sources ? { sources, prompt, exceedsLimit } : undefined;
+      comparison = sources ? { sources, prompt, exceedsLimit, getTabs } : undefined;
       compareNotice.hidden = !exceedsLimit;
       controls();
     },
   };
   const imageReview = createBrowserImageReview(() => void send("image"), clearImage);
   const answer = document.createElement("textarea"); answer.className = "ui-textarea"; answer.rows = 5; answer.readOnly = true; answer.hidden = true;
-  answer.setAttribute("aria-label", t("Browser model answer"));
+  setCaptureName(answer, "Browser model answer");
   const answerModel = document.createElement("p"); answerModel.hidden = true; answerModel.setAttribute("role", "status");
   const answerSources = document.createElement("ol");
   answerSources.hidden = true;
+  answerSources.className = "browser-comparison-answer";
+  answerSources.setAttribute("role", "list");
   answerSources.setAttribute("aria-label", t("Comparison sources"));
   answerSources.setAttribute("data-i18n-aria-label", "Comparison sources");
   const save = button("Save analysis to Artifacts", () => void saveAnalysis());
   const open = button("Open saved artifact", () => {
-    try { artifacts.open(savedArtifact); }
-    catch { saveStatus.textContent = t("Page or destination changed. Read the page again."); }
+    if (!savedArtifact || busy || !canStart() || !current()) return;
+    try {
+      artifacts.open(savedArtifact);
+      if (current()) setCaptureLabel(saveStatus, "Analysis saved to Artifacts");
+    } catch { setCaptureLabel(saveStatus, "Page or destination changed. Read the page again."); }
   });
   const saveStatus = document.createElement("p"); saveStatus.setAttribute("role", "status");
+  const answerContext = createAnswerContext(answer, answerModel);
   const noteSlot = document.createElement("div"); noteSlot.hidden = true;
   let analysis, savedArtifact;
   let snapshot, busy = false, disposed = false, pending, reviewed, generation = 0;
@@ -113,9 +137,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     const blocked = busy || !canStart();
     select.disabled = blocked || !snapshot;
     refresh.disabled = blocked;
-    ask.disabled = blocked || !snapshot?.effectiveBrowserModel || !question?.value.trim();
-    summarize.disabled = blocked || !snapshot?.effectiveBrowserModel;
-    if (translation) translate.disabled = language.disabled = blocked || !snapshot?.effectiveBrowserModel;
+    const pageBlocked = blocked || !snapshot?.effectiveBrowserModel || !canUsePage();
+    ask.disabled = pageBlocked || !question?.value.trim();
+    summarize.disabled = pageBlocked;
+    if (translation) translate.disabled = language.disabled = pageBlocked;
     if (compareButton) {
       compareButton.disabled = blocked || !snapshot?.effectiveBrowserModel || !comparison || comparison.exceedsLimit;
     }
@@ -131,23 +156,12 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     open.classList.toggle("hidden", open.hidden);
     noteSlot.inert = blocked;
   }
+  let stopWatchingSources;
   function showComparisonSources(sources) {
+    stopWatchingSources?.();
     answerSources.hidden = !sources;
-    answerSources.replaceChildren(...(sources ?? []).map(({ title, url, selectionOnly, selectionTruncated, textTruncated }) => {
-      const item = document.createElement("li");
-      const text = document.createElement("p");
-      const address = title && title !== url ? `${title} · ${url}` : url;
-      const details = [address];
-      if (selectionOnly) {
-        details.push(t("Selected text"));
-      } else if (textTruncated) {
-        details.push(t("Page content was shortened"));
-      }
-      if (selectionTruncated) details.push(t("Selected text was shortened"));
-      text.textContent = details.join(" · ");
-      item.append(text);
-      return item;
-    }));
+    answerSources.replaceChildren(...(sources ?? []).map(comparisonAnswerRow));
+    stopWatchingSources = sources && watchComparisonAnswer(answerSources);
   }
   function showNoteAction(result) {
     noteSlot.replaceChildren();
@@ -160,39 +174,67 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       writer: notes.writer(isOpen, result),
       isOpen,
       canStart: () => !busy && canStart(),
-      setBusy(value) { busy = value; setBusy(value); controls(); },
+      setBusy(value, scope) {
+        if (scope === "setup") return setBusy(value, scope);
+        busy = value; setBusy(value); controls();
+      },
     });
     noteSlot.append(clip.button, clip.panel, clip.open);
   }
+  let refreshChoices;
+  function refreshLanguage() {
+    refreshChoices?.();
+    const model = snapshot?.effectiveBrowserModel;
+    const recipient = model && name(model);
+    const message = recipient
+      ? t("Page content is sent only when you choose to send it. Destination: {model}").replace("{model}", () => recipient)
+      : snapshot ? t("The selected model is unavailable. Choose another model or configure Pi.") : "";
+    select.title = snapshot ? select.selectedOptions[0]?.textContent ?? "" : "";
+    destination.textContent = message;
+    if (compareButton) compareButton.title = message;
+    imageReview.refreshLanguage(model?.supportsImages ? recipient : undefined);
+  }
   function render(value) {
     snapshot = value;
+    // The same reviewed tabs may fit a different model after a refresh or a new choice.
+    if (actions.shared && comparison) {
+      comparison.exceedsLimit = !promptFits(comparison.prompt);
+      compareNotice.hidden = !comparison.exceedsLimit;
+    }
     const inherit = document.createElement("option"); inherit.value = "";
-    const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
-    inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
+    let unavailable;
     select.replaceChildren(inherit);
     for (const model of value.models ?? []) {
       const option = document.createElement("option"); option.value = selectionKey(model); option.textContent = name(model); select.append(option);
     }
     const selected = selectionKey(value.browser);
     if (selected && ![...select.options].some(option => option.value === selected)) {
-      const unavailable = document.createElement("option"); unavailable.value = selected; unavailable.textContent = `${t("Unavailable model")} — ${value.browser.provider} / ${value.browser.modelId}`; select.append(unavailable);
+      const extra = document.createElement("option");
+      extra.value = selected;
+      const active = value.effectiveBrowserModel;
+      if (active?.provider === "app-local" && selectionKey(active) === selected) extra.textContent = name(active);
+      else unavailable = extra;
+      select.append(extra);
     }
     select.value = selected;
-    destination.textContent = value.effectiveBrowserModel
-      ? t("Page content is sent only when you choose to send it. Destination: {model}").replace("{model}", name(value.effectiveBrowserModel))
-      : t("The selected model is unavailable. Choose another model or configure Pi.");
-    if (compareButton) compareButton.title = destination.textContent;
+    refreshChoices = () => {
+      const follow = actions.shared ? t("Follow Studio default") : t("Follow Pi");
+      inherit.textContent = value.currentPiModel ? `${follow} — ${name(value.currentPiModel)}` : follow;
+      if (unavailable) unavailable.textContent = `${t("Unavailable model")} — ${value.browser.provider} / ${value.browser.modelId}`;
+    };
+    refreshLanguage();
     controls();
   }
   function invalidateModelConfiguration() {
+    if (actions.shared) compareNotice.hidden = true;
     snapshot = undefined;
-    destination.textContent = "";
-    if (compareButton) compareButton.title = "";
+    refreshLanguage();
   }
   async function load() {
     if (busy || !canStart() || !current()) return;
-    const mine = ++generation; busy = true; controls(); status.textContent = t("Loading models…");
+    const mine = ++generation; busy = true; setBusy(true, "setup"); controls(); status.textContent = t("Loading models…");
     try {
+      invalidateModelConfiguration();
       const value = await actions.load();
       if (!current() || mine !== generation) return;
       render(value); status.textContent = "";
@@ -202,19 +244,23 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         status.textContent = browserModelError(reason);
       }
     }
-    finally { if (current() && mine === generation) { busy = false; controls(); } }
+    finally {
+      setBusy(false, "setup");
+      if (current() && mine === generation) { busy = false; controls(); }
+    }
   }
   select.addEventListener("change", async () => {
     if (busy || !canStart() || !snapshot || !current()) return;
     const before = snapshot;
+    invalidateModelConfiguration();
     const selection = select.value ? (() => { const [provider, modelId] = JSON.parse(select.value); return { provider, modelId }; })() : null;
-    busy = true; controls(); status.textContent = "";
+    busy = true; setBusy(true, "setup"); controls(); status.textContent = "";
     try {
       const value = await actions.save(selection, before.revision);
       if (current()) {
-        analysis = undefined; savedArtifact = undefined; saveStatus.textContent = "";
+        analysis = undefined; savedArtifact = undefined; setCaptureLabel(saveStatus);
         answer.hidden = true; answer.value = "";
-        answerModel.hidden = true; answerModel.textContent = "";
+        answerContext.clear();
         imageReview.showResult();
         showComparisonSources();
         showNoteAction();
@@ -227,7 +273,10 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         status.textContent = browserModelError(reason);
       }
     }
-    finally { if (current()) { busy = false; controls(); } }
+    finally {
+      setBusy(false, "setup");
+      if (current()) { busy = false; controls(); }
+    }
   });
   function clearImage() {
     reviewed = undefined;
@@ -268,9 +317,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     const reviewRequired = kind === "image" && (!visual || !model?.supportsImages) ||
       kind === "comparison" && (!reviewedComparison || reviewedComparison.exceedsLimit);
     if (busy || !canStart() || !model || !current() || reviewRequired || (kind === "analysis" && !question?.value.trim())) return;
+    if (!visual && !reviewedComparison && !canUsePage()) return;
     const mine = ++generation;
     const requestedQuestion = kind === "analysis" ? question.value.trim() : "";
     const selectionOnly = (kind === "analysis" || kind === "summary") && selectionScope?.checked;
+    const limits = analysisTextLimits(page, { kind, selectionOnly });
     const request = { id: `browser-${randomId()}`, cancelled: false, sent: false };
     const expectedRevision = snapshot.revision;
     const trigger = reviewedComparison ? compareButton : element.contains(document.activeElement) ? document.activeElement : null;
@@ -284,10 +335,18 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       verifyText ? "Checking the reviewed page…" : "Sending reviewed page content to the selected model…");
     try {
       // Build the exact reviewed message before any asynchronous check.
+      const pageRequest = kind === "analysis" || kind === "summary" ? prompt(kind === "summary") : undefined;
+      const pagePrompt = typeof pageRequest === "string" ? pageRequest : pageRequest?.prompt;
       const textPrompt = visual ? undefined : reviewedComparison?.prompt ??
-        (targetLanguage ? browserTranslationPrompt(translationSource, targetLanguage) : prompt(kind === "summary"));
+        (targetLanguage ? browserTranslationPrompt(translationSource, targetLanguage) : pagePrompt);
       if (textPrompt && !promptFits(textPrompt)) {
-        status.textContent = t("This request exceeds the model input limit. Use less text or fewer attachments.");
+        if (actions.shared) {
+          const hint = document.createElement("span");
+          label(hint, "This request exceeds the model input limit. Shorten your question, select less text or remove attachments.");
+          status.replaceChildren(hint, ` (${textPrompt.length} / ${standaloneLimit(model)})`);
+        } else {
+          status.textContent = browserModelError("module_model_prompt_invalid");
+        }
         return;
       }
       if (visual) {
@@ -310,6 +369,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
         }
         status.textContent = t("Sending reviewed page content to the selected model…");
       }
+      const answerEvidence = reviewedComparison && comparisonAnswerSnapshot(reviewedComparison);
       request.sent = true;
       const value = await actions.ask({
         requestId: request.id, confirmed: true, expectedRevision, expectedModelFingerprint: model.fingerprint,
@@ -319,12 +379,14 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       });
       if (request.cancelled) throw Error("module_model_request_cancelled");
       if (!current() || mine !== generation) return;
-      savedArtifact = undefined; saveStatus.textContent = "";
+      savedArtifact = undefined; setCaptureLabel(saveStatus);
       analysis = { text: value.text, model: value.model, kind, question: requestedQuestion, generatedAt: new Date().toISOString(),
         ...(selectionOnly && { selectionOnly: true }) };
+      if (page && (kind === "analysis" || kind === "summary")) analysis.textLimits = limits;
       if (targetLanguage) {
         analysis.translation = { language: targetLanguage, scope: translationSource.scope, truncated: translationSource.truncated };
       }
+      if (pageRequest?.attachments) analysis.attachments = pageRequest.attachments;
       imageReview.showResult(visual?.preview);
       if (visual) {
         const { source, pageUrl, capturedAt, documentRevision, frame } = visual.preview;
@@ -339,14 +401,17 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
           ...((selectionOnly || selectionTruncated) && { selectionTruncated }),
         }));
       }
-      showComparisonSources(analysis.sources);
+      showComparisonSources(answerEvidence);
       showNoteAction(analysis);
       answer.value = value.text; answer.hidden = false; completed = true;
-      const tokens = Number.isSafeInteger(value.usage?.totalTokens)
-        ? ` · ${value.usage.totalTokens} ${t("tokens")}` : "";
-      const languageLabel = targetLanguage ? `${t(browserTranslationLanguages[targetLanguage])} · ` : "";
-      answerModel.hidden = false; answerModel.textContent = languageLabel + name(value.model) + tokens;
+      answerContext.show(analysis, name(value.model), value.usage);
+      appendAnswerAttachments(answerModel, analysis.attachments);
       status.textContent = "";
+      for (const key of analysisLimitLabels(limits)) {
+        const notice = document.createElement("span");
+        label(notice, key);
+        answerModel.append(document.createElement("br"), notice);
+      }
     } catch (reason) {
       if (!current() || mine !== generation) return;
       if (request.cancelled) status.textContent = t("Model request cancelled.");
@@ -368,28 +433,34 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   async function saveAnalysis() {
     if (busy || !canStart() || !analysis || savedArtifact || !artifacts || !current()) return;
     const mine = generation;
-    busy = true; setBusy(true); controls(); saveStatus.textContent = t("Saving…");
+    busy = true; setBusy(true); controls(); setCaptureLabel(saveStatus, "Saving…");
     try {
       const result = await artifacts.save(analysis);
-      if (current() && mine === generation) { savedArtifact = result; saveStatus.textContent = t("Analysis saved to Artifacts"); }
-    } catch {
-      if (current() && mine === generation) saveStatus.textContent = t("Could not save analysis. Try again.");
+      if (current() && mine === generation) {
+        savedArtifact = result;
+        setCaptureLabel(saveStatus, "Analysis saved to Artifacts");
+      }
+    } catch (error) {
+      if (current() && mine === generation) setCaptureLabel(saveStatus, browserArtifactSaveMessage(error));
     } finally { busy = false; setBusy(false); if (current()) controls(); }
   }
   question?.addEventListener("input", controls);
   toolbar.append(refresh, ask, summarize, cancel); element.append(field, hint, destination, toolbar);
   if (actions.openModelSettings) toolbar.append(button("Configure shared models", actions.openModelSettings));
   if (translation) element.append(translation);
-  element.append(imageReview.element, status, answerModel, imageReview.resultSource, answerSources, answer);
+  element.append(imageReview.element, status, answerContext.element, imageReview.resultSource, answerSources, answer);
   if (artifacts) element.append(save, open, saveStatus);
   if (notes) element.append(noteSlot);
   controls();
   if (actions.autoLoad()) queueMicrotask(() => void load());
-  return { element, compare, controls, reviewImage, cancel: cancelRequest, dispose() {
+  return { element, compare, controls, refreshLanguage, reviewImage, cancel: cancelRequest, dispose() {
     if (disposed) return; disposed = true; generation += 1;
     question?.removeEventListener("input", controls);
     selectionScope?.removeEventListener("change", updateSendLabels);
+    selectionScope?.removeEventListener("change", controls);
     clearImage();
+    comparison = undefined;
+    showComparisonSources();
     cancelRequest();
   } };
 }

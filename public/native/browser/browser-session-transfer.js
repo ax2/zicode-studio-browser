@@ -1,7 +1,7 @@
 import { t } from "../studio-browser-sdk.js";
-import { createSessionSelection, sessionAddressLabel } from "./browser-session-selection.js";
-import { createTabGroupLabel } from "./browser-tab-group-labels.js";
-import { groupBrowserTabs } from "./browser-tab-order.js";
+import { labelControl } from "./browser-control-labels.js";
+import { createSessionSelection } from "./browser-session-selection.js";
+import { showSessionPreview } from "./browser-session-preview.js";
 
 export function showSessionTransfer({ state, request, restored, onClose }) {
   const make = (tag, text) => {
@@ -11,8 +11,8 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   };
   const dialog = make("dialog");
   dialog.className = "browser-tab-search-dialog browser-profile-backup browser-session-transfer ui-panel";
-  dialog.setAttribute("aria-label", t("Exchange saved tabs"));
-  const heading = make("h2", "Exchange saved tabs");
+  labelControl(dialog, "Exchange saved tabs", "aria-label");
+  const heading = make("h2");
   function btn(text, handler) {
     const b = make("button", text);
     b.type = "button";
@@ -20,18 +20,22 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     b.onclick = handler;
     return b;
   }
+  function action(text, handler) {
+    const button = btn("", handler);
+    labelControl(button, text, "text");
+    return button;
+  }
   const status = make("p");
   status.setAttribute("role", "status");
   const preview = make("section");
   preview.tabIndex = -1;
-  preview.setAttribute("aria-label", t("Tabs to add"));
+  labelControl(preview, "Tabs to add", "aria-label");
   const actions = make("footer");
-  const close = btn("Close", () => dialog.close());
+  const close = action("Close", () => dialog.close());
   actions.append(close);
   let review = null,
     busy = false;
-  const profile = make("p");
-  profile.textContent = `${t("Target browser profile")} · ${state.profileName || state.profileId}`;
+  let lookup;
   const fieldset = make("fieldset");
   async function run(work, trigger) {
     if (busy) return;
@@ -55,12 +59,15 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   async function discard() {
     const old = review;
     review = null;
+    lookup?.dispose?.();
+    lookup = undefined;
+    preview.removeAttribute("aria-describedby");
     preview.replaceChildren();
     actions.replaceChildren(close);
     if (old && dialog.open) fieldset.prepend(selected.list, selected.selection, save);
     if (old) await request({ kind: "cancel", reviewId: old.reviewId });
   }
-  const save = btn("Save selected tabs", () =>
+  const save = action("Save selected tabs", () =>
     run(async () => {
       const ids = selected.ids();
       if (!ids.length) throw Error("Select tabs to export");
@@ -78,7 +85,7 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
   );
   save.classList.add("ui-button--primary");
   const selected = createSessionSelection({ tabs: state.session.tabs, make, btn, save });
-  const choose = btn("Review session file", () =>
+  const choose = action("Review session file", () =>
     run(async () => {
       await discard();
       const result = await request({ kind: "preview" });
@@ -87,40 +94,10 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
         await request({ kind: "cancel", reviewId: result.reviewId });
         return;
       }
-      profile.textContent = `${t("Target browser profile")} · ${result.profile}`;
       review = result;
-      const urls = make("ol");
-      const ordered = groupBrowserTabs(review.tabs);
-      const groupLabel = createTabGroupLabel(ordered);
-      for (const tab of ordered) {
-        const li = make("li");
-        if (tab.group?.name) {
-          const group = make("bdi");
-          group.setAttribute("translate", "no");
-          group.textContent = groupLabel(tab.group);
-          li.append(group);
-        }
-        li.append(sessionAddressLabel(tab.url));
-        urls.append(li);
-      }
-      const hint = make("p");
-      const counts = [`${t("Tabs to add")} · ${review.tabs.length}`];
-      if (review.skipped) {
-        const reasons = review.skipReasons;
-        const details = [];
-        if (reasons?.unsupported) details.push(`${t("Unsupported address")} ${reasons.unsupported}`);
-        if (reasons?.credentials) details.push(`${t("Contains credentials")} ${reasons.credentials}`);
-        if (reasons?.tooLong) details.push(`${t("Address too long")} ${reasons.tooLong}`);
-        counts.push(`${t("Skipped tabs")} · ${review.skipped}`, ...details);
-      }
-      hint.className = "browser-session-counts";
-      for (const count of counts) {
-        const item = make("span");
-        item.textContent = count;
-        hint.append(item);
-      }
-      const apply = btn("Add tabs to this profile", () =>
-        run(async () => {
+      const apply = action("Add tabs to this profile", () => {
+        if (apply.disabled || !dialog.open || !apply.isConnected || result !== review) return;
+        return run(async () => {
           const added = review.tabs;
           let session;
           try {
@@ -132,14 +109,13 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
           review = null;
           restored(session, added);
           dialog.close();
-        }, choose),
-      );
+        }, choose);
+      });
       apply.classList.add("ui-button--primary");
-      apply.disabled = !review.tabs.length;
       selected.list.remove();
       selected.selection.remove();
       save.remove();
-      preview.append(profile, hint, urls);
+      lookup = showSessionPreview({ preview, review, existing: state.session.tabs, apply, make });
       actions.append(apply);
     }, choose),
   );
@@ -151,16 +127,31 @@ export function showSessionTransfer({ state, request, restored, onClose }) {
     preview,
     actions,
   );
+  const explanation = make("p");
+  labelControl(explanation, "Only web addresses and groups are saved. Query strings and fragments are removed.", "text");
+  labelControl(heading, "Exchange saved tabs", "text");
   dialog.append(
     heading,
-    make("p", "Only web addresses and groups are saved. Query strings and fragments are removed."),
+    explanation,
     fieldset,
     status,
   );
   dialog.oncancel = (e) => {
     if (busy) e.preventDefault();
   };
+  dialog.addEventListener("keydown", event => {
+    if (busy || !lookup?.input || event.isComposing || event.keyCode === 229 || event.altKey || event.shiftKey) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "f") {
+      event.preventDefault();
+      event.stopPropagation();
+      lookup.input.focus();
+      lookup.input.select();
+    }
+  });
+  const refresh = () => lookup?.refresh();
+  window.addEventListener("zicode:locale-changed", refresh);
   dialog.onclose = () => {
+    window.removeEventListener("zicode:locale-changed", refresh);
     void discard().catch(() => {});
     dialog.remove();
     onClose();

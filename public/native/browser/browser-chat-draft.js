@@ -1,3 +1,4 @@
+import { summarizeAttachments } from "./browser-analysis-attachments.js";
 import { t } from "../studio-browser-sdk.js";
 import { isFrameTextIncomplete, matchesImageTextSource } from "./browser-capture-status.js";
 import { selectCapturedFrames } from "./browser-capture-frames.js";
@@ -28,7 +29,11 @@ function recognizedEvidence({ source, pageUrl, documentRevision, capturedAt, tex
   };
 }
 
-export function browserDraftPrompt(capture, { selectionOnly = false, includeLinks = false, linkIndexes, includeTables = false, tableIndexes, includeMedia = false, includeFrames = false, frameIndexes, includeFrameLinks = false, imageText = [], question, summarize = false } = {}) {
+export function browserDraftPrompt(capture, options) {
+  return browserPageRequest(capture, options).prompt;
+}
+
+export function browserPageRequest(capture, { selectionOnly = false, includeLinks = false, linkIndexes, includeTables = false, tableIndexes, includeMedia = false, includeFrames = false, frameIndexes, includeFrameLinks = false, imageText = [], question, summarize = false } = {}) {
   const page = pageEvidence(capture.page);
   const userQuestion = typeof question === "string" ? question.slice(0, 5000).trim() : "";
   const task = summarize ? t(selectionOnly ? "Summarize the selected web text and cite its source URL." :
@@ -40,9 +45,10 @@ export function browserDraftPrompt(capture, { selectionOnly = false, includeLink
   if (selectionOnly) {
     const { title, url, selection, selectionTruncated } = page;
     if (!selection?.trim()) throw new Error(t("Select text on the webpage first."));
-    return browserEvidencePrompt(task, {
+    const prompt = browserEvidencePrompt(task, {
       ...source, title, url, selectionOnly: true, selection, selectionTruncated: Boolean(selectionTruncated),
     }, selectionTruncated);
+    return { prompt };
   }
   if (imageText.some(result => !matchesImageTextSource(capture, result))) {
     throw new Error(t("Page changed. Read it again."));
@@ -66,7 +72,10 @@ export function browserDraftPrompt(capture, { selectionOnly = false, includeLink
   const incomplete = page.truncated || page.textTruncated || page.selectionTruncated ||
     attachments.linksTruncated || attachments.tablesTruncated || attachments.imagesTruncated ||
     attachments.framesOmitted || attachments.frames?.some(frame => isFrameTextIncomplete(frame) || frame.linksTruncated) || imageText.some(result => result.truncated);
-  return browserEvidencePrompt(task, { ...source, ...page, ...attachments }, incomplete);
+  return {
+    prompt: browserEvidencePrompt(task, { ...source, ...page, ...attachments }, incomplete),
+    attachments: summarizeAttachments(attachments, capture.page),
+  };
 }
 
 export function browserComparisonPrompt(sources) {

@@ -35,6 +35,42 @@ afterEach(() => {
   else delete HTMLDialogElement.prototype.showModal;
 });
 
+it.each(["#", "#top", "#ToP", "#%54oP"])("returns from %s to the article heading and back to its source", fragment => {
+  const page = extract(`<h1>Walking route</h1><p><a href="${fragment}">Up</a></p>`);
+  const { root, link, back, navigate } = openReader({ ...page, url: `${url}#start` });
+  const region = root.querySelector(".browser-reader-scroll");
+  region.scrollTop = 735;
+  link("Up").click();
+  expect(navigate).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(root.querySelector("article h1"));
+  expect(region.scrollTop).toBe(0);
+  back.click();
+  expect(document.activeElement).toBe(link("Up"));
+  expect(region.scrollTop).toBe(735);
+  expect(back.hidden).toBe(true);
+});
+
+it.each([
+  ["top", "top"], ["%74op", "top"], ["a%20b", "a%20b"], ["%ZZ", "%ZZ"],
+])("prefers a matching chapter for #%s over a decoded id or the start", (fragment, id) => {
+  const page = extract(`<p><a href="#${fragment}">Go</a></p>
+    <h2 id="a b">Other</h2><h2 id="${id}">Target</h2>`);
+  const { root, link, navigate } = openReader(page);
+  link("Go").click();
+  expect(document.activeElement).toBe(root.querySelectorAll("h2")[1]);
+  expect(navigate).not.toHaveBeenCalled();
+});
+
+it.each([url, `${url}#missing`, `${url}#%FF`, `${url}#%2574op`, `${url}#TOPIC`,
+  "https://docs.example/guide?day=3#top", "https://docs.example/other#", "https://elsewhere.example/#top",
+])("retains normal navigation for %s", destination => {
+  const page = extract(`<h2 id="top">Part</h2><p><a href="${destination}">Visit</a></p>`);
+  const { link, back, navigate } = openReader(page);
+  link("Visit").click();
+  expect(navigate).toHaveBeenCalledExactlyOnceWith(destination, expect.objectContaining({ source: url }));
+  expect(back.hidden).toBe(true);
+});
+
 it("keeps a linked title and the original title target in a single visible heading", () => {
   const page = extract(`
     <h1 id="start">📘 <a href="#part">Go <em>there</em></a></h1>

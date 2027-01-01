@@ -679,19 +679,26 @@ it("keeps both unsent questions when switching Chat sessions on the same page", 
     await waitFor(() => expect(question().value).toBe(text));
   };
   const close = () => panel.getByRole("button", { name: "Close" }).click();
+  const scope = () => panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
   enter("First conversation question");
+  scope().click();
   close();
   await open("b", "");
+  expect(scope().checked).toBe(false);
   enter("Second conversation question");
   close();
   await open("a", "First conversation question");
+  expect(scope().checked).toBe(true);
   panel.getByRole("button", { name: "Prepare chat draft" }).click();
   await waitFor(() => expect(assistant.hidden).toBe(true));
   expect(handoff.mock.calls[0][0].prompt).toContain("First conversation question");
   expect(handoff.mock.calls[0][0].prompt).not.toContain("Second conversation question");
+  expect(handoff.mock.calls[0][0].prompt).not.toContain(capture.page.text);
   await open("a", "");
+  expect(scope().checked).toBe(false);
   close();
   await open("b", "Second conversation question");
+  expect(scope().checked).toBe(false);
 });
 
 it("keeps a stale question out of a different Chat session while the original preview is open", async () => {
@@ -752,11 +759,44 @@ it.each(["chat", "summary"])("preserves only the question that was not transferr
   const text = "Draft me later";
   question().value = text;
   question().dispatchEvent(new Event("input", { bubbles: true }));
+  const scope = () => panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" });
+  scope().click();
   panel.getByRole("button", { name: intent === "chat" ? "Prepare chat draft" : "Prepare summary draft" }).click();
   await waitFor(() => expect(assistant.hidden).toBe(true));
   expect(handoff).toHaveBeenCalledOnce();
   getByRole(host, "button", { name: "Read page" }).click();
   await waitFor(() => expect(question().value).toBe(intent === "chat" ? "" : text));
+  expect(scope().checked).toBe(intent !== "chat");
+});
+
+it.each(["ask", "summarize"])("uses only the latest selection for a restored question (%s)", async action => {
+  const modelGateway = comparisonGateway(), handoff = vi.fn();
+  let selection = "Original passage";
+  const { host, assistant } = await openControlledAssistant({
+    target: browserComparisonSession, handoff, modelGateway,
+    capturePage: source => ({ ...source, page: { ...source.page, selection, textTruncated: true } }),
+  });
+  const panel = within(assistant);
+  const button = name => panel.getByRole("button", { name });
+  const question = panel.getByRole("textbox", { name: "Question about this page" });
+  panel.getByRole("checkbox", { name: "Use only selected text for AI and Chat drafts" }).click();
+  question.value = "Explain this";
+  question.dispatchEvent(new Event("input"));
+  button("Close").click();
+  selection = "Current passage";
+  getByRole(host, "button", { name: "Read page" }).click();
+  const preview = await panel.findByRole("textbox", { name: "Selected text" });
+  expect(preview.value).toBe(selection);
+  expect(panel.getByText("Page content was shortened").hidden).toBe(true);
+  const send = button(`Send selection and ${action}`);
+  await waitFor(() => expect(send.disabled).toBe(false));
+  send.click();
+  await waitFor(() => expect(modelRequests(modelGateway)).toHaveLength(1));
+  const prompt = modelRequests(modelGateway)[0][1].prompt;
+  expect(JSON.parse(prompt.slice(prompt.indexOf("{")))).toMatchObject({ selectionOnly: true, selection });
+  expect(prompt).not.toContain("Original passage");
+  expect(prompt).not.toContain(capture.page.text);
+  expect(handoff).not.toHaveBeenCalled();
 });
 
 it("cancels a page draft while rereading its source and preserves the question and attachments", async () => {
@@ -1088,10 +1128,16 @@ it.each([
   await waitFor(() => expect(save.disabled).toBe(false));
   save.click();
   await waitFor(() => getByRole(host, "button", { name: "Open saved note" }));
+  const { prompt } = modelRequests(modelGateway)[0][1];
+  const sent = JSON.parse(prompt.slice(prompt.indexOf("{\n")));
+  expect(sent).toMatchObject({ selection: "Unstored original selection", selectionTruncated });
+  expect(sent.text).toBe(selectionOnly ? undefined : "Unstored original body");
   const shortenedBody = !selectionOnly && textTruncated;
+  expect(Boolean(sent.textTruncated)).toBe(shortenedBody);
+  expect(Boolean(writes.get("/v2/artifacts/create").provenance.analysis.selectionTruncated)).toBe(sent.selectionTruncated);
   for (const saved of writes.values()) {
     expect(saved.content.includes("Page content was shortened")).toBe(shortenedBody);
-    expect(saved.content.includes("Selected text was shortened")).toBe(selectionOnly && selectionTruncated);
+    expect(saved.content.includes("Selected text was shortened")).toBe(sent.selectionTruncated);
     expect(saved.content).toContain("Fixture answer");
     expect(JSON.stringify(saved)).not.toContain("Unstored original");
   }
@@ -1156,9 +1202,12 @@ it("sends only the reviewed comparison to the configured browser model and keeps
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(toggle);
   expect(queryByRole(host, "group", { name: "Compare open tabs" })).toBeNull();
-  expect(within(getByRole(host, "list", { name: "Comparison sources" })).getAllByRole("listitem").map(node => node.textContent)).toEqual([
-    "Manual · https://example.org/manual", "Chosen page · https://example.invalid/chosen · Page content was shortened · Selected text was shortened",
+  const citations = within(getByRole(host, "list", { name: "Comparison sources" })).getAllByRole("listitem");
+  expect(citations.map(node => node.querySelector("summary").textContent)).toEqual([
+    "[1] Manual · Tab at send time 1 https://example.org/manual",
+    "[2] Chosen page · Tab at send time 2 https://example.invalid/chosen · Page content was shortened · Selected text was shortened",
   ]);
+  expect(Array.from(citations[1].querySelectorAll("textarea"), field => field.value)).toEqual(["Partial reviewed selection", "Reviewed terms"]);
 
   getByRole(host, "button", { name: "Save analysis to Artifacts" }).click();
   await waitFor(() => getByRole(host, "button", { name: "Open saved artifact" }));
@@ -1314,9 +1363,10 @@ it.each([false, true])("uses the reviewed selection scope independently for each
   await waitFor(() => getByRole(host, "textbox", { name: "Browser model answer" }));
   const list = within(getByRole(host, "list", { name: "Comparison sources" }));
   const [primary, peer] = list.getAllByRole("listitem");
-  expect(primary.textContent).toBe("Manual · https://example.org/manual");
+  expect(primary.querySelector("summary").textContent).toBe("[1] Manual · Tab at send time 1 https://example.org/manual");
   const suffix = selectionTruncated ? " · Selected text was shortened" : "";
-  expect(peer.textContent).toBe("Chosen page · https://example.invalid/chosen · Selected text" + suffix);
+  expect(peer.querySelector("summary").textContent).toBe(`[2] Chosen page · Tab at send time 2 https://example.invalid/chosen · Selected text${suffix}`);
+  expect(Array.from(peer.querySelectorAll("textarea"), field => field.value)).toEqual(["Peer reviewed selection"]);
   const [, request] = modelRequests(modelGateway)[0];
   expect(request.prompt).not.toContain("Peer full-page material");
   const { sources } = JSON.parse(request.prompt.slice(request.prompt.indexOf("{\n")));

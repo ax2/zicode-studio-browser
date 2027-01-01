@@ -2,9 +2,18 @@
 
 [开发约定](../AGENTS.md) · [开发计划](PLAN.md) · [调试说明](../README.md) · [开放事项](https://github.com/ax2/zicode-studio-browser/issues) · [待评审改动](https://github.com/ax2/zicode-studio-browser/pulls)
 
-## 接手基线 · 2026-12-31
+## 应用 v0.1.6 · 2027-01-01
 
-**从最新的 `origin/main` 开发。** 本次核对的功能基线为 [f4c1bf8](https://github.com/ax2/zicode-studio-browser/commit/f4c1bf864cdf4d3ef5eb9428298ff76c58636344)，已包含下表中的全部修复。无需复制上一台机器的 QA 分支、缓存或资料库。复现已发布版本时才使用 [v0.1.5](https://github.com/ax2/zicode-studio-browser/releases/tag/v0.1.5)（[8a603b8](https://github.com/ax2/zicode-studio-browser/commit/8a603b86fda3963597cf4e4b2a901890d2c1987f)）。
+从最新的 `origin/main` 开发。[交付 #258](https://github.com/ax2/zicode-studio-browser/issues/258) 对应浏览器独立版本，桌面通过正式 Release 中的 `studio-browser.json` 按摘要和版本恢复。使用 Studio SDK 1.1.1，契约 1.0.0。复测时使用独立测试数据目录。
+
+- 网页助手沿用本地草稿会话。分别用空模型列表、已选别名和设置服务不可用的样例，核对带原问题的只读预览、关闭后清空及零发送。模型选择与发送使用 SDK 自身的目标与版本检查。
+- 在网页比较中切换应用后恢复，确认选区、原问题、来源和截短范围。合成产物回执异常时先核对保存位置，再决定是否重试。
+- 在会话导入预览超限时保留选择，释放位置后再确认。满窗尝试新建、复制和恢复时核对当前页、地址栏焦点及已关闭记录。书签接收与历史恢复使用合成审阅数据。
+- 实机待验范围见下文 #1 和 #5。独立工作台及模拟嵌入使用受控适配器，未调用外部模型、操作真实用户资料或双机服务。
+
+## 历史接手基线 · 2026-12-31
+
+当时核对的功能基线为 [f4c1bf8](https://github.com/ax2/zicode-studio-browser/commit/f4c1bf864cdf4d3ef5eb9428298ff76c58636344)，已包含下表中的全部修复。无需复制上一台机器的 QA 分支、缓存或资料库。当时的稳定版为 [v0.1.5](https://github.com/ax2/zicode-studio-browser/releases/tag/v0.1.5)（[8a603b8](https://github.com/ax2/zicode-studio-browser/commit/8a603b86fda3963597cf4e4b2a901890d2c1987f)）。
 
 核对时本仓有 5 个开放 Issue（#1 至 #5），没有在途功能 PR。优先处理 [#1](https://github.com/ax2/zicode-studio-browser/issues/1)（P1）和 [#5](https://github.com/ax2/zicode-studio-browser/issues/5)（P2），两项均在 `v0.8.31` 里程碑，状态为受阻。接手时按仓库筛选 [Project #4](https://github.com/users/ax2/projects/4)，以实时状态、依赖和最新评论为准。
 

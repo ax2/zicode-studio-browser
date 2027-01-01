@@ -2,7 +2,7 @@ import { copyText, ArtifactGateway, NotesGateway, t, browserHost } from "../stud
 import { showSessionTransfer } from "./browser-session-transfer.js";
 import { createBrowserDocumentContent } from "./browser-document-content.js";
 import { bindBrowserDocumentDrop, openDroppedBrowserDocuments } from "./browser-document-drop.js";
-import { createBrowserTabActivation } from "./browser-tab-activation.js";
+import { createBrowserTabActivation, isBrowserSessionTab } from "./browser-tab-activation.js";
 import { createBrowserStartup } from "./browser-startup.js";
 import { createBrowserUserAgentSettings } from "./browser-user-agent-settings.js";
 import { createBrowserProxySettings } from "./browser-proxy-settings.js";
@@ -42,6 +42,7 @@ import { createBrowserOptions } from "./browser-options.js";
 import { createBrowserNewTabShortcuts } from "./browser-new-tab-shortcuts.js";
 import { prepareBrowserComparisonDraft, prepareBrowserDraft, verifyReviewedBrowserSources } from "./browser-chat-draft.js";
 import { showBrowserCapture } from "./browser-capture-preview.js";
+import { createAssistantTrigger } from "./browser-assistant-collapse.js";
 import { createBrowserModelGateway } from "./browser-model-gateway.js";
 import { showBrowserReader } from "./browser-reader.js";
 import { createBrowserAnalysisArtifacts } from "./browser-analysis-artifact.js";
@@ -284,7 +285,7 @@ export function setupBrowserApp(options = {}) {
     }
   }
   function persist(nextTabs, nextActive) {
-    const snapshot = nextTabs.filter(tab => !tab.popupOpener && !tab.localPdf && !tab.localDocument).map(({ id, url, title, zoom = 1, muted = false, pinned, group }) => ({
+    const snapshot = nextTabs.filter(isBrowserSessionTab).map(({ id, url, title, zoom = 1, muted = false, pinned, group }) => ({
       id, url, title, zoom, muted, ...(pinned ? { pinned: true } : {}), ...(group ? { group } : {}),
     }));
     const selectedTab = nextTabs.find(tab => tab.id === nextActive);
@@ -595,8 +596,8 @@ export function setupBrowserApp(options = {}) {
   async function close(id) {
     const index = tabs.findIndex(tab => tab.id === id);
     if (index < 0) return;
-    const { popupOpener, localPdfOpener, localPdf, localDocument, localDocumentOpener } = tabs[index];
-    const transient = popupOpener || localPdf || localDocument;
+    const { popupOpener, localPdfOpener, localDocumentOpener } = tabs[index];
+    const transient = !isBrowserSessionTab(tabs[index]);
     // Flush current URL/title before the Host records a durable tab's removal.
     if (!transient) await save();
     const wasActive = active === id;
@@ -632,8 +633,8 @@ export function setupBrowserApp(options = {}) {
     const number = browserTabNumber(action);
     const numberedTab = number === 9 ? tabs.at(-1) : tabs[number - 1];
     if (number && (!numberedTab || numberedTab.id === source)) return;
-    // A tab command commits to another page; do not keep the prior address draft.
-    if (document.activeElement === address) address.blur();
+    if (action === "reopenTab" && !closedTabs.length) return;
+    const editing = document.activeElement === address;
     if (action === "closeTab" && source) await close(source);
     else if (action === "reopenTab") await reopen();
     else if (numberedTab) await select(numberedTab.id);
@@ -641,6 +642,8 @@ export function setupBrowserApp(options = {}) {
       const index = tabs.findIndex(tab => tab.id === source), offset = action === "nextTab" ? 1 : -1;
       await select(tabs[(index + offset + tabs.length) % tabs.length].id);
     }
+    // A rejected reopen must leave the address draft and selection in place.
+    if (editing && active !== source && document.activeElement === address) address.blur();
     if (!blocked() && selected() && pageAvailable(active)) await control({ kind: "focusPage", tab: active });
     else if (!selected()) address.focus();
   }
@@ -1364,15 +1367,9 @@ export function setupBrowserApp(options = {}) {
     tabLayoutInput = layout.input;
     startupNotice = createPreferenceNotice({ controls: [startup], report, clearError: clearPreferenceError });
     options.querySelector(".browser-menu-settings").append(startupNotice.element, layout.label, layout.error);
-    read = makeButton("");
-    read.addEventListener("click", () => queuePageRead(active));
-    read.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-read";
-    read.title = t("Read page"); read.setAttribute("aria-label", read.title);
-    read.setAttribute("data-i18n-title", "Read page");
-    read.setAttribute("data-i18n-aria-label", "Read page");
-    read.setAttribute("aria-controls", "browser-page-assistant");
-    read.setAttribute("aria-expanded", "false");
-    read.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h7l2 2h7v16h-7l-2-2H4zM13 5v16M7 7h3M7 11h3M16 9h1M16 13h1"/></svg>';
+    read = createAssistantTrigger(() => {
+      if (!assistant.firstElementChild?.expandBrowserCapture?.()) queuePageRead(active);
+    });
     bookmarkButton = makeButton("", () => openBookmarks(true)); bookmarkButton.className = "ui-icon-button ui-icon-button--sm ui-icon-button--ghost browser-bookmark-toggle";
     bookmarkButton.setAttribute("aria-keyshortcuts", "Control+d");
     bookmarkButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>';
@@ -1882,15 +1879,16 @@ export function setupBrowserApp(options = {}) {
       if (!questions.size) questionDrafts.delete(tab.id);
     };
     const questionDraft = onPrepareDraft && capture.documentRevision && {
-      value: savedQuestions()?.get(draftKey()) ?? "",
-      remember(value) {
+      value: "",
+      ...savedQuestions()?.get(draftKey()),
+      remember(value, selectionOnly) {
         if (!ownsQuestion()) return;
         if (!value.trim()) {
           clearQuestion();
           return;
         }
         const questions = savedQuestions() ?? new Map();
-        questions.set(draftKey(), value);
+        questions.set(draftKey(), { value, selectionOnly });
         questionDrafts.set(tab.id, questions);
       },
       clear: clearQuestion,
@@ -1986,17 +1984,21 @@ export function setupBrowserApp(options = {}) {
       if (!isCurrent()) throw new Error(t("Page changed. Read it again."));
       return matchesImage(result, image, frame) ? result : null;
     };
-    const onDismiss = () => {
+    const onVisibilityChange = () => {
       captureDismissals++;
       void run(syncSurface);
     };
-    captureElement = showBrowserCapture(capture, onDismiss, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
+    captureElement = showBrowserCapture(capture, onVisibilityChange, onPrepareDraft ? (attachments, isPreparing, onHandoff) => prepareBrowserDraft({
       capture, isCurrent: () => isPreparing() && ownsQuestion(), getTarget, handoff: onPrepareDraft, onHandoff, attachments, openConversation,
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
     }) : undefined, (isOpen, analysis) => createBrowserNoteWriter({ capture, getTarget, analysis, beginSave: libraryOwner,
       isCurrent: () => isOpen() && isCurrent(), gateway: new NotesGateway(),
       readCurrent: () => invoke("browser_capture_page", { tab: tab.id, expectedUrl: capture.page.url }),
-    }), comparison, Boolean(openConversation), { host: assistant, trigger: read, modelActions, verifyPage, analysisArtifacts, recognizeImage, previewImage, questionDraft });
+    }), comparison, Boolean(openConversation), {
+      host: assistant, trigger: read, modelActions, verifyPage, analysisArtifacts, recognizeImage, previewImage, questionDraft,
+      onVisibilityChange, canResume: () => !blocked() && ownsQuestion(),
+      onExpired: () => setStatus("Page or conversation changed. Read the page again."),
+    });
     await syncSurface();
   }
   async function navigate(submission, source) {

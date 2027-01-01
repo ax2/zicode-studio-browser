@@ -55,3 +55,16 @@ it("persists changes to active tab, order, URL, title, settings, group identity 
     await change([current, left], right.id);
   }
 });
+
+it("rejects a 257th saved tab without changing the session or its closed history", async () => {
+  const store = memory();
+  const tabs = Array.from({ length: 256 }, (_, i) => ({ ...left, id: String(i) }));
+  const previous = await store(save(0, [right]));
+  const full = await store(save(previous.revision, tabs));
+  expect(full.closedTabs).toEqual([{ tab: right, index: 0 }]);
+  await expect(store(save(previous.revision, [...tabs, right]))).rejects.toThrow("stale_session");
+  await expect(store(save(full.revision, [...tabs, right]))).rejects.toThrow("invalid_tab");
+  expect((await store({ kind: "state" })).session).toEqual(full);
+  const smaller = await store(save(full.revision, tabs.slice(1)));
+  expect((await store(save(smaller.revision, [...smaller.tabs, right]))).tabs).toHaveLength(256);
+});

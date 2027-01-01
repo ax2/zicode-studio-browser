@@ -133,7 +133,7 @@ it("clears the previous profile even when cancelling its review fails and retrie
     if (kind === "state") return { ...senderState(), card: profileId };
     if (kind === "previewReceive") return {
       profileId, reviewId: "previous", peerProfileId: peer, peerFingerprint: fingerprint,
-      preview: { kind: "receive", changes: [] },
+      preview: { kind: "receive", changes: [{ field: "searchEngine", current: null, value: "bing" }] },
     };
     if (kind === "cancel") throw Error("Browser sync worker stopped");
   });
@@ -200,7 +200,11 @@ it.each([
     };
     if (request.kind === kind) return {
       profileId: source, peerFingerprint: fingerprint, peerProfileId: peer, reviewId: "attempt-" + ++attempt,
-      preview: { kind: operation, restoring: Boolean(request.snapshot), changes: [] },
+      preview: {
+        kind: operation, restoring: Boolean(request.snapshot),
+        ...(operation === "send" && { changes: [{ field: "searchEngine", value: "bing" }] }),
+        ...(operation === "receive" && { changes: [{ field: "searchEngine", current: null, value: "bing" }] }),
+      },
     };
     if (request.kind === "approve") {
       if (request.reviewId === "attempt-1") throw Error("Browser sync worker stopped");
@@ -372,24 +376,27 @@ it.each([false, true])("relabels an open bookmark review without changing its de
 it.each([
   [true, "missing parent"], [false, "missing parent"],
   [true, "hidden conflict"], [false, "hidden conflict"],
+  [true, "empty version"], [true, "missing bookmark"], [true, "extra folder"],
 ])("discards a damaged bookmark preview and accepts a fresh review (restoring=%s, %s)", async (restoring, damage) => {
   let count = 0;
   const { screen, requests } = await openSync(({ kind, profileId }) => {
-    if (kind === "state") return { ...senderState(), bookmarkHistory: [{ id: "saved", created: 1700000000, count: 2 }] };
+    if (kind === "state") return { ...senderState(), bookmarkHistory: [
+      { id: "saved", created: 1700000000, count: 2 }, { id: "other-version", created: 1700000000, count: 1 },
+    ] };
     if (kind === "cancel") throw Error("Browser sync worker stopped");
     if (kind === "approve") return { kind: "receiveBookmarks" };
-    const damaged = ++count === 1;
+    const tree = { folders: [], bookmarks: [bookmark("visible", "Visible bookmark", 0), bookmark("other", "Second bookmark", 1)] };
+    const linkChanges = {};
+    if (++count === 1) {
+      if (damage === "hidden conflict") linkChanges.other = { kind: "restore", destination: { previous: ["Library"], incoming: [] } };
+      if (damage === "missing parent") tree.bookmarks[1].folderId = "missing";
+      if (damage === "empty version") tree.bookmarks = [];
+      if (damage === "missing bookmark") tree.bookmarks.pop();
+      if (damage === "extra folder") tree.folders.push({ id: "extra", title: "Empty", parentId: null, position: 2 });
+    }
     return {
       profileId, reviewId: "incoming-" + count, peerProfileId: peer, peerFingerprint: fingerprint,
-      preview: { kind: "receiveBookmarks", restoring,
-        linkChanges: damaged && damage === "hidden conflict"
-          ? { other: { kind: "restore", destination: { previous: ["Library"], incoming: [] } } } : {},
-        tree: {
-          folders: [],
-          bookmarks: [bookmark("visible", "Visible bookmark", 0),
-            { ...bookmark("other", "Second bookmark", 1), folderId: damaged && damage === "missing parent" ? "missing" : null }],
-        },
-      },
+      preview: { kind: "receiveBookmarks", restoring, tree, linkChanges },
     };
   });
   const start = await screen.findByRole("button", { name: restoring ? "Preview bookmark version" : "Review received settings" });
@@ -402,7 +409,19 @@ it.each([
   expect(screen.queryByRole("group", { name: "Select bookmarks and folders" })).toBeNull();
   expect(screen.queryByRole("checkbox", { name: /I verified/ })).toBeNull();
   expect(screen.queryByText("Visible bookmark")).toBeNull();
-  expect(requests.slice(-1)).toEqual([{ kind: "cancel", reviewId: "incoming-1" }]);
+  expect(requests.filter(r => r.kind === "cancel")).toEqual([{ kind: "cancel", reviewId: "incoming-1" }]);
+  if (restoring) {
+    const versions = screen.getByRole("combobox", { name: "Local bookmark versions" });
+    expect(versions.value).toBe("saved");
+    expect(start.nextElementSibling).toBe(screen.getByRole("alert"));
+    setLocale("zh-CN");
+    expect(screen.getByRole("alert").textContent).toBe(t(failure));
+    fireEvent.change(versions, { target: { value: "other-version" } });
+    expect(screen.getByRole("alert").textContent).toBe("");
+    setLocale("en");
+    expect(versions.selectedOptions[0].textContent).toMatch(/1 entry$/);
+    fireEvent.change(versions, { target: { value: "saved" } });
+  }
   expect(requests.some(r => r.kind === "approve")).toBe(false);
   if (!restoring) expect(input.value).toBe("synthetic-transfer");
   start.click();
@@ -1348,7 +1367,8 @@ it.each(["pair", "send"])("invalidates the %s approval when its source changes",
       : senderState();
     if (request.kind === (pairing ? "previewPeer" : "previewSend")) return {
       reviewId: request.card ?? request.fields.join(","), profileId: source,
-      peerFingerprint: fingerprint, peerProfileId: peer, preview: { kind },
+      peerFingerprint: fingerprint, peerProfileId: peer,
+      preview: pairing ? { kind } : { kind, changes: request.fields.map(field => ({ field, value: null })) },
     };
     if (request.kind === "approve") return { kind, transfer: "synthetic" };
   });
@@ -1390,7 +1410,7 @@ it.each(["receiveBookmarks", "receive"])("invalidates a %s review when its trans
       reviewId: request.transfer, profileId: source, peerFingerprint: fingerprint, peerProfileId: peer,
       preview: bookmarks
         ? { kind, tree: { folders: [], bookmarks: [bookmark("entry", request.transfer, 0)] } }
-        : { kind, changes: [{ field: "userAgent", value: request.transfer }] },
+        : { kind, changes: [{ field: "userAgent", current: null, value: request.transfer }] },
     };
     if (request.kind === "cancel" && bookmarks) throw Error("Browser sync worker stopped");
     if (request.kind === "approve") return { kind };
@@ -1470,7 +1490,8 @@ it.each(["bookmark", "settings"])("distinguishes same-second %s versions and dis
   const bookmarks = type === "bookmark";
   const list = bookmarks ? "bookmarkHistory" : "settingHistory";
   const operation = bookmarks ? "previewBookmarkHistory" : "previewSettingHistory";
-  const history = ["first", "second"].map(id => ({ id, created: 1700000000, count: 2 }));
+  const count = bookmarks ? 1 : 2;
+  const history = ["first", "second"].map(id => ({ id, created: 1700000000, count }));
   const { screen, requests } = await openSync(({ kind, snapshot, profileId }) => {
     if (kind === "state") return { ...senderState(), [list]: history };
     if (kind === "cancel") return;
@@ -1478,17 +1499,21 @@ it.each(["bookmark", "settings"])("distinguishes same-second %s versions and dis
       profileId, reviewId: snapshot, peerFingerprint: fingerprint, peerProfileId: peer,
       preview: bookmarks
         ? { kind: "receiveBookmarks", restoring: true, tree: { folders: [], bookmarks: [bookmark("guide", snapshot, 0)] } }
-        : { kind: "receive", restoring: true, changes: [{ field: "userAgent", value: snapshot }] },
+        : { kind: "receive", restoring: true, changes: [
+          { field: "userAgent", current: null, value: snapshot },
+          { field: "verticalTabs", current: false, value: null },
+        ] },
     };
   });
   const versions = await screen.findByRole("combobox", { name: "Local " + type + " versions" });
   const labels = () => Array.from(versions.options, option => option.textContent);
-  expect(labels()).toEqual([expect.stringMatching(/^#1 · .*2 entries$/), expect.stringMatching(/^#2 · .*2 entries$/)]);
+  const suffix = bookmarks ? "1 entry" : "2 entries";
+  expect(labels()).toEqual(history.map((_, index) => expect.stringMatching(new RegExp(`^#${index + 1} · .* · ${suffix}$`))));
   const preview = screen.getByRole("button", { name: "Preview " + type + " version" });
   fireEvent.change(versions, { target: { value: "second" } });
   setLocale("zh-CN");
   expect(versions.value).toBe("second");
-  expect(labels()[1]).toMatch(/^#2 · .*2 项$/);
+  expect(labels()[1]).toMatch(new RegExp(`^#2 · .* · ${count} 项$`));
   preview.click();
   const review = await screen.findByRole("button", { name: t(bookmarks ? "Restore selected bookmarks" : "Restore reviewed settings") });
   expect(review.disabled).toBe(true);
@@ -1504,7 +1529,8 @@ it("keeps a valid bookmark version available without offering damaged or ambiguo
   const { screen, requests } = await openSync(({ kind }) => {
     if (kind === "state") return { ...senderState(), bookmarkHistory: [
       duplicate, { ...duplicate, created: 1690000000 }, null, { ...valid, id: " " },
-      { ...valid, id: "invalid-time", created: 1e15 }, { ...valid, id: "bad-count", count: -1 }, valid,
+      { ...valid, id: "invalid-time", created: 1e15 }, { ...valid, id: "bad-count", count: -1 },
+      { ...valid, id: "empty-version", count: 0 }, { ...valid, id: "too-many", count: 129 }, valid,
     ] };
     throw new Error("This bookmark version is unavailable. Review another version.");
   });
@@ -1565,7 +1591,7 @@ it("keeps the selected profile name distinct from translated UI labels during re
     profiles: { ...profiles, currentProfileId: target, profiles: [{ id: target, name: "Open" }, { id: peer, name: "打开" }] },
     request: async ({ kind, profileId }) => kind === "state" ? senderState() : {
       reviewId: "review", profileId, peerFingerprint: fingerprint, peerProfileId: peer,
-      preview: { kind: "receive", changes: [] },
+      preview: { kind: "receive", changes: [{ field: "searchEngine", current: null, value: "bing" }] },
     },
     onClose: vi.fn(),
   });
