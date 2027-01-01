@@ -1,0 +1,13 @@
+.browser-answer-context {
+  margin-block: var(--space-3) var(--space-2);
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--space-0-5) solid var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.browser-answer-context p { margin-block: var(--space-1); }
+.browser-answer-model { display: block; font-size: var(--font-size-sm); color: var(--text-secondary); }
+.browser-answer-question bdi, .browser-answer-question p { white-space: pre-wrap; }
+.browser-answer-question summary { cursor: pointer; }
+.browser-answer-question summary > span { font-weight: normal; }
+.browser-answer-question[open] summary > span { display: none; }
