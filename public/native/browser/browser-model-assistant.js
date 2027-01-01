@@ -8,6 +8,8 @@ import { comparisonAnswerRow, comparisonAnswerSnapshot, watchComparisonAnswer } 
 import { browserComparisonPrompt } from "./browser-chat-draft.js";
 import { createAnswerContext } from "./browser-answer-context.js";
 import { browserTranslationDefault, browserTranslationLanguages, browserTranslationPrompt } from "./browser-translation.js";
+import { browserArtifactSaveMessage } from "./browser-analysis-artifact.js";
+import { setCaptureLabel } from "./browser-capture-status.js";
 
 const label = (element, value) => { element.dataset.i18nText = value; element.textContent = t(value); };
 function button(value, listener) {
@@ -119,8 +121,11 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   answerSources.setAttribute("data-i18n-aria-label", "Comparison sources");
   const save = button("Save analysis to Artifacts", () => void saveAnalysis());
   const open = button("Open saved artifact", () => {
-    try { artifacts.open(savedArtifact); }
-    catch { saveStatus.textContent = t("Page or destination changed. Read the page again."); }
+    if (!savedArtifact || busy || !canStart() || !current()) return;
+    try {
+      artifacts.open(savedArtifact);
+      if (current()) setCaptureLabel(saveStatus, "Analysis saved to Artifacts");
+    } catch { setCaptureLabel(saveStatus, "Page or destination changed. Read the page again."); }
   });
   const saveStatus = document.createElement("p"); saveStatus.setAttribute("role", "status");
   const answerContext = createAnswerContext(answer, answerModel);
@@ -248,7 +253,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
     try {
       const value = await actions.save(selection, before.revision);
       if (current()) {
-        analysis = undefined; savedArtifact = undefined; saveStatus.textContent = "";
+        analysis = undefined; savedArtifact = undefined; setCaptureLabel(saveStatus);
         answer.hidden = true; answer.value = "";
         answerContext.clear();
         imageReview.showResult();
@@ -369,7 +374,7 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       });
       if (request.cancelled) throw Error("module_model_request_cancelled");
       if (!current() || mine !== generation) return;
-      savedArtifact = undefined; saveStatus.textContent = "";
+      savedArtifact = undefined; setCaptureLabel(saveStatus);
       analysis = { text: value.text, model: value.model, kind, question: requestedQuestion, generatedAt: new Date().toISOString(),
         ...(selectionOnly && { selectionOnly: true }) };
       if (page && (kind === "analysis" || kind === "summary")) analysis.textLimits = limits;
@@ -423,12 +428,15 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
   async function saveAnalysis() {
     if (busy || !canStart() || !analysis || savedArtifact || !artifacts || !current()) return;
     const mine = generation;
-    busy = true; setBusy(true); controls(); saveStatus.textContent = t("Saving…");
+    busy = true; setBusy(true); controls(); setCaptureLabel(saveStatus, "Saving…");
     try {
       const result = await artifacts.save(analysis);
-      if (current() && mine === generation) { savedArtifact = result; saveStatus.textContent = t("Analysis saved to Artifacts"); }
-    } catch {
-      if (current() && mine === generation) saveStatus.textContent = t("Could not save analysis. Try again.");
+      if (current() && mine === generation) {
+        savedArtifact = result;
+        setCaptureLabel(saveStatus, "Analysis saved to Artifacts");
+      }
+    } catch (error) {
+      if (current() && mine === generation) setCaptureLabel(saveStatus, browserArtifactSaveMessage(error));
     } finally { busy = false; setBusy(false); if (current()) controls(); }
   }
   question?.addEventListener("input", controls);

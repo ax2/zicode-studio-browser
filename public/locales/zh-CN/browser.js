@@ -79,6 +79,7 @@ export default {
   "Open saved artifact": "打开已保存产物",
   "Analysis saved to Artifacts": "分析已保存到产物",
   "Could not save analysis. Try again.": "无法保存分析，请重试。",
+  "Could not confirm the save. Check Artifacts before trying again.": "无法确认是否已保存。请先查看产物，再决定是否重试。",
   "This analysis cannot be saved.": "此分析无法保存。",
   "Page summary": "网页摘要",
   "Page analysis": "网页分析",
