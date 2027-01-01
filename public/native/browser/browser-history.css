@@ -11,6 +11,7 @@
 .browser-history-details .ui-button { text-align: left; justify-content: flex-start; }
 .browser-history-details .ui-button, .browser-history-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .browser-history-meta { font-size: var(--font-size-sm); color: var(--text-secondary); }
+.browser-history-position { color: var(--text-primary); font-variant-numeric: tabular-nums; user-select: none; }
 .browser-history-confirm .ui-button { margin-right: var(--space-2); }
 
 .browser-history-content > [hidden] { display: none; }

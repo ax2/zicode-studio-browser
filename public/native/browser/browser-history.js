@@ -1,3 +1,4 @@
+import { repeatedVisitPositions } from "./browser-history-identity.js";
 import { t } from "../studio-browser-sdk.js";
 import { closeOnSearchEscape } from "./browser-manager-keyboard.js";
 import { createBackgroundOpenButton } from "./browser-background-open.js";
@@ -85,8 +86,10 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
       if (page.query.filters) filter.textContent += ` ${Object.values(page.query.filters).join(" · ")}`;
     }
   }
+  let positions = new Map();
   function applyPage(result, query, before = null) {
     page = { ...result, query, entries: before ? [...page.entries, ...result.entries] : result.entries };
+    positions = repeatedVisitPositions(page.entries);
     hideClear();
     render();
     if (!before) list.scrollTop = 0;
@@ -194,6 +197,12 @@ export function showBrowserHistory({ invoke, onOpen, onClose }) {
     url.textContent = readableAddress(visit.url);
     url.id = `browser-history-url-${visit.id}`;
     url.title = visit.url;
+    const position = positions.get(visit.id);
+    if (position) {
+      const marker = el("span", "browser-history-position");
+      marker.textContent = `#${position} · `;
+      url.prepend(marker);
+    }
     for (const control of controls) control.setAttribute("aria-describedby", url.id);
     const time = el("time", "browser-history-meta", () => visitTime(visit.visitedAt));
     time.dateTime = visit.visitedAt;
