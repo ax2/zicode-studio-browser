@@ -10,7 +10,7 @@ import { createBrowserCaptureTables } from "./browser-capture-tables.js";
 import { createBrowserNoteClip } from "./browser-note-clip.js";
 import { createAssistantCollapse, setAssistantTrigger } from "./browser-assistant-collapse.js";
 import { createBrowserModelAssistant } from "./browser-model-assistant.js";
-import { browserDraftPrompt } from "./browser-chat-draft.js";
+import { browserPageRequest } from "./browser-chat-draft.js";
 import { browserTranslationSource } from "./browser-translation.js";
 import { createBrowserQuestionExamples } from "./browser-question-examples.js";
 
@@ -232,7 +232,7 @@ export function showBrowserCapture(capture, onClose, prepareDraft, createNoteWri
   };
   if (dock?.modelActions) {
     modelAssistant = createBrowserModelAssistant({ actions: dock.modelActions, question, selectionScope, canUsePage,
-      prompt: summarize => browserDraftPrompt(capture, { ...aiAttachments(), question: question?.value, summarize }),
+      prompt: summarize => browserPageRequest(capture, { ...aiAttachments(), question: question?.value, summarize }),
       isCurrent: isOpen, setBusy, page: capture.page, artifacts: dock.analysisArtifacts,
       canStart: () => !busy, verifyPage: dock.verifyPage, verifyComparison: comparison?.verify,
       translationSource: dock.verifyPage && browserTranslationSource(capture),

@@ -1,3 +1,4 @@
+import { attachmentLines } from "./browser-analysis-attachments.js";
 import { t } from "../studio-browser-sdk.js";
 import { pageImageDescription, pageMetadataRows } from "./browser-capture-media.js";
 import { matchesImageTextSource } from "./browser-capture-status.js";
@@ -132,6 +133,7 @@ function browserAnalysisNoteContent(source, analysis) {
     analysis.selectionOnly && line("Source text", t("Selected text")),
     ...analysisLimitLabels(source).map(key => t(key)),
     ...browserTranslationDetails(analysis.translation).map(([label, value]) => line(label, value)),
+    ...attachmentLines(analysis.attachments),
     ...sources,
     `### ${t("Browser model answer")}`,
     quotedPageText(analysis.text),
