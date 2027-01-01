@@ -37,6 +37,21 @@ async function mounted({ shared = false, value = current, locale = "en" } = {}) 
   return { actions, panel, model, select, button, compare, switchTo };
 }
 
+it.each([true, false])("shows the active standalone model exactly once (listed=%s)", async listed => {
+  const local = { provider: "app-local", modelId: "guide", alias: "Reading", name: "Reading · model.example" };
+  const value = { browser: { provider: local.provider, modelId: local.modelId },
+    models: listed ? [first, local] : [first], effectiveBrowserModel: local };
+  const { select, switchTo, actions } = await mounted({ shared: true, value });
+  for (const locale of ["en", "zh-CN"]) {
+    switchTo(locale);
+    expect(select.options).toHaveLength(3);
+    expect(select.selectedOptions[0].textContent).toBe("Reading · model.example / guide");
+    expect(select.title).toBe("Reading · model.example / guide");
+  }
+  expect(actions.save).not.toHaveBeenCalled();
+  expect(actions.ask).not.toHaveBeenCalled();
+});
+
 it.each([true, false])("preserves literal names, scope, caret and choices in a live panel (shared=%s)", async shared => {
   const { actions, panel, model, select, compare, switchTo } = await mounted({ shared, locale: "zh-CN" });
   const question = panel.querySelector(".browser-capture-question textarea");

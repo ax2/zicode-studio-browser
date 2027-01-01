@@ -83,25 +83,29 @@ const modelGateway = {
   async call(op, params) {
     if (op === "cancel_browser_model_request") {
       pending.get(params.requestId)?.abort();
-      return { ok:true };
+      return { ok: true };
     }
     if (op === "browser_model_request") {
       if (params.image !== undefined) throw Error("module_model_image_unsupported");
       const control = new AbortController();
-      pending.set(params.requestId,control);
+      pending.set(params.requestId, control);
       try {
         const data = await models.request({ prompt: params.prompt, confirmed: params.confirmed,
           revision: params.expectedRevision, fingerprint: params.expectedModelFingerprint, signal: control.signal });
-        return { ok:true,data };
-      } finally {pending.delete(params.requestId);}
+        return { ok: true, data };
+      } finally { pending.delete(params.requestId); }
     }
-    if (!["get_module_models","save_module_model"].includes(op)) throw Error("module_model_operation_invalid");
-    const list = op === "save_module_model" ? await models.select(params.selection,params.expectedRevision) : await models.load();
-    return { ok:true, data:{...list,browser:list.selection,effectiveBrowserModel:list.effective} };
+    if (!["get_module_models", "save_module_model"].includes(op)) throw Error("module_model_operation_invalid");
+    const list = op === "save_module_model" ? await models.select(params.selection, params.expectedRevision) : await models.load();
+    return { ok: true, data: { ...list, browser: list.selection, effectiveBrowserModel: list.effective } };
   },
 };
-const app = setupBrowserApp({ ...browserHost, ...offlineDrafts(), ...((studio.preferences || studio.effective) && {modelGateway,
-  getTarget:()=>({sceneId:studio.scene || "programming",workspaceId:"standalone-browser"})}) });
+// The SDK resolves the model scene. Drafts still belong to the same local preview session.
+const app = setupBrowserApp({
+  ...browserHost,
+  ...offlineDrafts(),
+  ...((studio.preferences || studio.effective) && { modelGateway }),
+});
 app.renderContent(byId("app"));
 const assistant = byId("app").querySelector(".browser-assistant");
 if (assistant) {

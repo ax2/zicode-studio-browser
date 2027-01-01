@@ -208,11 +208,13 @@ export function createBrowserModelAssistant({ actions, question, selectionScope,
       const option = document.createElement("option"); option.value = selectionKey(model); option.textContent = name(model); select.append(option);
     }
     const selected = selectionKey(value.browser);
-    if (value.effectiveBrowserModel?.provider === "app-local" && selected) {
-      const active = document.createElement("option"); active.value = selected; active.textContent = name(value.effectiveBrowserModel); select.append(active);
-    }
     if (selected && ![...select.options].some(option => option.value === selected)) {
-      unavailable = document.createElement("option"); unavailable.value = selected; select.append(unavailable);
+      const extra = document.createElement("option");
+      extra.value = selected;
+      const active = value.effectiveBrowserModel;
+      if (active?.provider === "app-local" && selectionKey(active) === selected) extra.textContent = name(active);
+      else unavailable = extra;
+      select.append(extra);
     }
     select.value = selected;
     refreshChoices = () => {

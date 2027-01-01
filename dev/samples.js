@@ -77,7 +77,7 @@ export function selectableSample(text, range, documentChinese) {
 }
 
 export function offlineDrafts(fixedLanguage) {
-  // No workspace, Notes access, model gateway or Chat connection in either development mode.
+  // A local draft target grants no workspace, Notes access or Chat connection.
   const target = { sessionId: "offline-preview" };
   return {
     getTarget: () => target,
