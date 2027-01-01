@@ -148,6 +148,7 @@ export function createBookmarkSyncTree(
       if (selectable) {
         const check = document.createElement("input");
         check.type = "checkbox";
+        check.value = entry.id;
         check.disabled = exclusions.has(entry.id);
         check.onchange = () => {
           for (const choice of Object.values(decisions.get(entry.id) ?? {})) {

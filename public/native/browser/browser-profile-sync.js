@@ -1,6 +1,7 @@
 import { randomId, t } from "../studio-browser-sdk.js";
 import { createSyncSettingsReview, syncSettingLabels } from "./browser-sync-settings.js";
 import { createBookmarkSyncTree } from "./browser-bookmark-sync-tree.js";
+import { createBookmarkTransferPicker } from "./browser-bookmark-transfer-picker.js";
 
 const bookmarkTransferLimit = 128;
 const uncertainResult = "Could not confirm the sync result. Check the current profile before trying again.";
@@ -365,15 +366,23 @@ export function showBrowserProfileSync({ profiles, request, onRestore, onClose }
       if (over) total.append(" · ", limitHint);
       reviewBookmarks.disabled = !count || over;
     }
-    const choose = createBookmarkSyncTree(tree, { selectable: true, onSelection: updateCount });
+    const choose = createBookmarkTransferPicker(tree, updateCount);
     visibleTree = choose;
-    const reviewBookmarks = button("Review bookmarks to send", () => void run(() => reviewOperation("previewBookmarkSend", {
-      expectedRevision, bookmarkIds: choose.selection(),
-    }, chooser)));
+    const reviewBookmarks = button("Review bookmarks to send", () => void run(() => {
+      nextFocus = reviewBookmarks;
+      return reviewOperation("previewBookmarkSend", { expectedRevision, bookmarkIds: choose.selection() }, chooser);
+    }), true);
     reviewBookmarks.setAttribute("aria-describedby", total.id);
+    const cancel = button("Cancel", () => void run(() => {
+      nextFocus = chooser;
+      return discard();
+    }));
+    nextFocus = choose.search ?? cancel;
     updateCount([]);
-    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element, total,
-      button("Cancel", () => void run(discard)), reviewBookmarks);
+    const actions = node("div");
+    actions.className = "ui-toolbar browser-bookmark-transfer-actions";
+    actions.append(cancel, reviewBookmarks);
+    preview.append(node("p", "Web addresses are shared without query parameters or fragments."), choose.element, total, actions);
   }
 
   async function reviewRecovery(retryButton) {
